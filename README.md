@@ -71,6 +71,13 @@ Open **http://127.0.0.1:8787** in your browser. You can change the Gufo backend 
 python3 test_server.py
 ```
 
+## Roadmap / TODO
+
+- [ ] **Infinite-Canvas / Tile-Window Outpainting & Hi-Res Crop Inpainting:** Moveable, resolution-capped selection frame (e.g., `1024×1024` / up to `1.5 MP` on the 32-pixel grid) over a full-resolution master canvas — crops only the framed tile 1:1 for Gufo and stitches the result back via edge-clamped Pixel-Lock so iterative outpainting grows true pixel resolution and sharpness instead of downscaling the whole image (and unlocks full-resolution local detail inpainting on large images).
+- [ ] **Additional Mask Tools:** Polygon lasso, rectangle/ellipse selection, and adjustable brush hardness directly while painting.
+- [ ] **Prompt History & Reusable Presets:** Quick access to recent prompts and editable one-click edit/outpaint recipes.
+- [ ] **Optional Local LoRA Preset Groups:** Save favorite LoRA + scale combinations per workflow (e.g., Outpaint, Multi-Angle, Photorealism).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
