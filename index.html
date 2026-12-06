@@ -1,0 +1,2467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gufo Image Studio · Qwen-Image-2.1</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #161922;
+    --panel-2: #1d212d;
+    --border: #2a3040;
+    --text: #e6e9f2;
+    --muted: #8f98ad;
+    --accent: #6c8cff;
+    --accent-hover: #839eff;
+    --danger: #f05a65;
+    --ok: #38c982;
+    --warn: #f0b34c;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 13px; overflow: hidden;
+  }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Top bar */
+  .topbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .brand { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); display: inline-block; }
+
+  .view-tabs, .lang-switch {
+    display: inline-flex; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 3px;
+  }
+  .view-tab, .lang-btn {
+    border: none; background: transparent; color: var(--muted);
+    padding: 5px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s, color 0.14s;
+  }
+  .lang-btn { padding: 4px 8px; font-size: 11.5px; }
+  .view-tab:hover, .lang-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .view-tab.active, .lang-btn.active { background: var(--accent); color: #0c1020; }
+
+  .spacer { flex: 1; }
+  .conn-group { display: flex; align-items: center; gap: 6px; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap;
+  }
+  .status-pill.ok { color: var(--ok); border-color: rgba(56,201,130,0.4); }
+  .status-pill.err { color: var(--danger); border-color: rgba(240,90,101,0.4); }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  /* Inputs & Buttons */
+  input[type="text"], input[type="number"], select, textarea {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 9px; font-size: 12.5px; font-family: inherit;
+    outline: none;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+  }
+  button {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 5px 9px; font-size: 12px; font-family: inherit;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover:not(:disabled) { background: #262c3c; border-color: #3b445b; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button.active { background: rgba(108,140,255,0.22); border-color: var(--accent); color: #fff; }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: #0c1020; font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.danger { border-color: rgba(240,90,101,0.5); color: #ff8c94; }
+  button.danger:hover:not(:disabled) { background: rgba(240,90,101,0.16); }
+
+  /* Main layout */
+  .main { display: flex; flex: 1; min-height: 0; }
+  .workspace {
+    flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative;
+    background: radial-gradient(circle at center, #151925 0%, #0d0f15 100%);
+  }
+  .toolbar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    padding: 7px 12px; background: rgba(22,25,34,0.94);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  .slider-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .slider-inline input[type="range"] { width: 88px; accent-color: var(--accent); }
+
+  /* Stages */
+  .stage-wrap {
+    flex: 1; position: relative; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; padding: 20px; min-height: 0;
+  }
+  .stage-wrap.panning { cursor: grab; }
+  .stage-wrap.panning.dragging { cursor: grabbing; }
+
+  /* Generate view showcase */
+  .gen-placeholder {
+    max-width: 480px; text-align: center; padding: 38px 28px;
+    border: 1px dashed var(--border); border-radius: 14px;
+    background: rgba(22,25,34,0.6);
+  }
+  .gen-placeholder h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  .gen-placeholder p { margin: 0; color: var(--muted); line-height: 1.55; }
+  .gen-preview-wrap {
+    display: none; flex-direction: column; align-items: center; gap: 12px;
+    max-width: 100%; max-height: 100%;
+  }
+  .gen-preview-wrap.visible { display: flex; }
+  .gen-preview-wrap img {
+    max-width: calc(100vw - 440px); max-height: calc(100vh - 200px);
+    border-radius: 8px; border: 1px solid var(--border);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.55); display: block;
+  }
+  .gen-meta-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; color: var(--muted);
+  }
+
+  /* Edit view canvas */
+  .dropzone {
+    width: min(560px, 90%); padding: 42px 28px;
+    border: 2px dashed var(--border); border-radius: 14px;
+    text-align: center; background: rgba(22,25,34,0.7);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone.drag { border-color: var(--accent); background: rgba(108,140,255,0.08); }
+  .dropzone h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+  .dropzone p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+
+  .canvas-box {
+    position: relative; display: none;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.55);
+    border: 1px solid var(--border); border-radius: 4px;
+    background-image:
+      linear-gradient(45deg, #1b1f2b 25%, transparent 25%),
+      linear-gradient(-45deg, #1b1f2b 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #1b1f2b 75%),
+      linear-gradient(-45deg, transparent 75%, #1b1f2b 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    user-select: none; touch-action: none;
+    transform-origin: center center;
+  }
+  .canvas-box.visible { display: block; }
+  .canvas-box canvas { display: block; width: 100%; height: 100%; border-radius: 3px; }
+  #overlayCanvas { position: absolute; inset: 0; pointer-events: none; }
+  #resultCanvas { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #resultCanvas.visible { display: block; }
+  #outpaintFrame {
+    position: absolute; pointer-events: none; z-index: 12;
+    border: 1.5px dashed rgba(255, 255, 255, 0.72);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+    display: none;
+  }
+  #outpaintFrame.visible { display: block; }
+
+  #brushCursor {
+    position: fixed; pointer-events: none; z-index: 999;
+    border: 2px solid rgba(255,255,255,0.92);
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.75);
+    border-radius: 50%; transform: translate(-50%, -50%);
+    display: none;
+  }
+  #brushCursor.eraser { border-color: #6ce5ff; border-style: dashed; }
+
+  #splitHandle {
+    position: absolute; top: 0; bottom: 0; width: 2px;
+    background: #fff; box-shadow: 0 0 8px rgba(0,0,0,0.8);
+    cursor: ew-resize; display: none; z-index: 20;
+  }
+  #splitHandle.visible { display: block; }
+  #splitHandle::after {
+    content: "◀ ▶"; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: #161922; color: #fff; border: 1px solid #fff;
+    border-radius: 999px; padding: 4px 8px; font-size: 10px; white-space: nowrap;
+  }
+  .view-badge {
+    position: absolute; top: 10px; left: 10px; z-index: 15;
+    background: rgba(15,17,23,0.84); border: 1px solid var(--border);
+    padding: 4px 9px; border-radius: 6px; font-size: 11.5px; color: var(--text);
+    pointer-events: none; display: none;
+  }
+  .view-badge.visible { display: block; }
+
+  /* Bottom bar & shared gallery strip */
+  .bottom-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; background: var(--panel);
+    border-top: 1px solid var(--border); flex-shrink: 0; min-height: 62px;
+  }
+  .history-strip {
+    display: flex; align-items: center; gap: 7px; overflow-x: auto; flex: 1; padding: 2px 0;
+  }
+  .hist-thumb {
+    position: relative; width: 46px; height: 46px; flex-shrink: 0;
+    border-radius: 6px; overflow: hidden; border: 2px solid var(--border);
+    cursor: pointer; background: var(--bg);
+  }
+  .hist-thumb.active { border-color: var(--accent); }
+  .hist-thumb.disk { border-style: dashed; }
+  .hist-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hist-tag {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.68); color: #d9e0f2; font-size: 9px;
+    text-align: center; padding: 1px 2px; line-height: 1.1;
+  }
+
+  /* Right sidebar */
+  .sidebar {
+    width: 385px; flex-shrink: 0; background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sidebar-scroll {
+    flex: 1; overflow-y: auto; padding: 13px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .section { display: flex; flex-direction: column; gap: 6px; }
+  .section-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+    color: var(--muted); display: flex; align-items: center; justify-content: space-between;
+  }
+  textarea { width: 100%; min-height: 82px; resize: vertical; line-height: 1.45; }
+  .mode-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .mode-tab { justify-content: center; text-align: center; padding: 7px 4px; font-size: 11px; }
+  .card {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 11px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .aspect-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .aspect-grid button { justify-content: center; padding: 6px 4px; font-size: 11.5px; }
+  .hint { font-size: 11.5px; color: var(--muted); line-height: 1.38; }
+  .check-row { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
+  .check-row input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  .slider-row { display: flex; flex-direction: column; gap: 3px; }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .pad-field { display: flex; flex-direction: column; gap: 3px; }
+  .pad-field label { font-size: 10.5px; color: var(--muted); text-align: center; }
+  .pad-field input { width: 100%; text-align: center; padding: 5px 4px; font-size: 12px; }
+
+  .lora-item {
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 7px 8px; border-radius: 7px; background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .lora-item.enabled { border-color: rgba(108,140,255,0.55); }
+  .lora-badge {
+    font-size: 10px; color: var(--muted); background: var(--panel-2);
+    padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+  }
+
+  .extra-refs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ref-chip {
+    position: relative; width: 50px; height: 50px; border-radius: 6px;
+    overflow: hidden; border: 1px solid var(--border);
+  }
+  .ref-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ref-chip button {
+    position: absolute; top: 2px; right: 2px; padding: 0 4px; font-size: 10px;
+    background: rgba(0,0,0,0.75); border: none; color: #fff; border-radius: 4px;
+  }
+  details summary {
+    cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600;
+    user-select: none; list-style: none;
+  }
+  details summary::before { content: "▸ "; }
+  details[open] summary::before { content: "▾ "; }
+
+  .n-pills { display: inline-flex; gap: 3px; }
+  .n-pills button { padding: 4px 8px; font-size: 11.5px; }
+
+  .sidebar-footer {
+    padding: 11px 13px; border-top: 1px solid var(--border);
+    background: var(--panel); display: flex; flex-direction: column; gap: 7px;
+  }
+  .run-btn { width: 100%; justify-content: center; padding: 10px 14px; font-size: 13.5px; }
+  .error-box {
+    background: rgba(240,90,101,0.12); border: 1px solid rgba(240,90,101,0.45);
+    color: #ff9ea5; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+    line-height: 1.4; display: none; word-break: break-word;
+  }
+  .error-box.visible { display: block; }
+  .info-box {
+    background: rgba(108,140,255,0.1); border: 1px solid rgba(108,140,255,0.35);
+    color: #c5d4ff; padding: 7px 10px; border-radius: 8px; font-size: 11.5px;
+    display: none;
+  }
+  .info-box.visible { display: block; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72);
+    display: none; align-items: center; justify-content: center; z-index: 1000;
+  }
+  .modal-bg.visible { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; max-width: 82vw; max-height: 86vh; display: flex; flex-direction: column; gap: 10px;
+  }
+  .modal img { max-width: 75vw; max-height: 70vh; border: 1px solid var(--border); border-radius: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span>Gufo Image Studio</div>
+    <div class="view-tabs" role="tablist">
+      <button class="view-tab active" id="tabGenerate" data-view="generate"></button>
+      <button class="view-tab" id="tabEdit" data-view="edit"></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="conn-group">
+      <input type="text" id="gufoUrl" value="http://127.0.0.1:8094" style="width:190px;">
+      <select id="modelSelect" style="width:160px;">
+        <option value="" id="modelAutoOpt">Model: Auto</option>
+      </select>
+      <button id="checkConnBtn"></button>
+      <span id="statusPill" class="status-pill"><span class="status-dot"></span><span id="statusText">…</span></span>
+      <div class="lang-switch" title="Language / Sprache">
+        <button class="lang-btn active" id="langEn" data-lang="en">EN</button>
+        <button class="lang-btn" id="langDe" data-lang="de">DE</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="main">
+    <section class="workspace">
+      <!-- Toolbar only shown in Edit view -->
+      <div class="toolbar hidden" id="editToolbar">
+        <button id="toolBrush" class="active"></button>
+        <button id="toolEraser"></button>
+        <div class="slider-inline" id="brushSizeWrap">
+          <input type="range" id="brushSize" min="4" max="220" value="44">
+          <span id="brushSizeVal" style="min-width:34px;">44px</span>
+        </div>
+        <div class="tb-sep"></div>
+        <button id="undoBtn" disabled>↶</button>
+        <button id="redoBtn" disabled>↷</button>
+        <button id="invertMaskBtn" disabled>⇄</button>
+        <button id="clearMaskBtn" disabled></button>
+        <button id="toggleMaskBtn" class="active" disabled>👁</button>
+        <button id="previewMaskBtn" disabled>Mask PNG</button>
+        <div class="tb-sep"></div>
+        <button id="zoomOutBtn" disabled>−</button>
+        <button id="zoomFitBtn" disabled style="min-width:46px;justify-content:center;">Fit</button>
+        <button id="zoomInBtn" disabled>+</button>
+        <div class="tb-sep"></div>
+        <button id="compareBtn" disabled></button>
+        <button id="viewModeBtn" disabled></button>
+        <div class="spacer"></div>
+        <button id="openFileBtn"></button>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+
+      <!-- Stage for GENERATE view -->
+      <div class="stage-wrap" id="genStage">
+        <div class="gen-placeholder" id="genPlaceholder">
+          <h2 id="genEmptyTitle"></h2>
+          <p id="genEmptyDesc"></p>
+        </div>
+        <div class="gen-preview-wrap" id="genPreviewWrap">
+          <img id="genPreviewImg" alt="Generated image">
+          <div class="gen-meta-bar">
+            <span id="genMetaText"></span>
+            <button id="sendToEditBtn" class="primary"></button>
+            <button id="genDownloadBtn"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stage for EDIT & OUTPAINT view -->
+      <div class="stage-wrap hidden" id="editStage">
+        <div class="dropzone" id="dropzone">
+          <h2 id="dropTitle"></h2>
+          <p id="dropDesc"></p>
+          <button class="primary" id="dropPickBtn"></button>
+        </div>
+
+        <div class="canvas-box" id="canvasBox">
+          <canvas id="baseCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+          <div id="outpaintFrame"></div>
+          <canvas id="resultCanvas"></canvas>
+          <div id="splitHandle"></div>
+          <div id="viewBadge" class="view-badge"></div>
+        </div>
+      </div>
+
+      <!-- Shared gallery strip -->
+      <div class="bottom-bar">
+        <div class="history-strip" id="historyStrip"></div>
+        <button id="useAsBaseBtn" class="hidden" disabled></button>
+        <button id="downloadBtn" disabled class="primary"></button>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="sidebar-scroll">
+
+        <!-- ========== GENERATE VIEW CONTROLS ========== -->
+        <div id="genControls" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="section">
+            <div class="section-title">
+              <span id="genPromptTitle"></span>
+              <span style="font-weight:400;text-transform:none;">Ctrl+Enter</span>
+            </div>
+            <textarea id="genPromptInput" style="min-height:110px;"></textarea>
+          </div>
+
+          <div class="section">
+            <div class="section-title"><span id="genFormatTitle"></span></div>
+            <div class="card">
+              <div class="aspect-grid" id="genAspectGrid">
+                <button data-gsize="1024x1024" class="active">1:1</button>
+                <button data-gsize="1280x768">16:9</button>
+                <button data-gsize="768x1280">9:16</button>
+                <button data-gsize="1280x864">3:2</button>
+                <button data-gsize="864x1280">2:3</button>
+                <button data-gsize="1024x768">4:3</button>
+                <button data-gsize="768x1024">3:4</button>
+                <button data-gsize="custom" id="genCustomBtn"></button>
+              </div>
+              <div class="row-2 hidden" id="genCustomSizeRow">
+                <input type="number" id="genCustomW" value="1024" min="32" max="4096" step="32">
+                <input type="number" id="genCustomH" value="1024" min="32" max="4096" step="32">
+              </div>
+              <span class="hint" id="genSizeHint">1024 × 1024 px</span>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title"><span id="genNegTitle"></span></div>
+            <input type="text" id="genNegPromptInput">
+          </div>
+        </div>
+
+        <!-- ========== EDIT & OUTPAINT VIEW CONTROLS ========== -->
+        <div id="editControls" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="section">
+            <div class="section-title"><span id="editModeTitle"></span></div>
+            <div class="mode-tabs">
+              <button class="mode-tab active" data-mode="orig_plus_mask" id="modeBrushBtn"></button>
+              <button class="mode-tab" data-mode="outpaint" id="modeOutpaintBtn"></button>
+              <button class="mode-tab" data-mode="annotated" id="modeAnnotBtn"></button>
+              <button class="mode-tab" data-mode="full_edit" id="modeFullBtn"></button>
+            </div>
+          </div>
+
+          <!-- Outpaint Panel -->
+          <div class="section hidden" id="outpaintPanel">
+            <div class="section-title">
+              <span id="outpaintTitle"></span>
+              <button id="outpaintResetBtn" style="padding:2px 7px;font-size:11px;">Reset</button>
+            </div>
+            <div class="card">
+              <div class="hint" id="outpaintAspectHint"></div>
+              <div class="aspect-grid">
+                <button data-aspect="16:9">16:9</button>
+                <button data-aspect="3:2">3:2</button>
+                <button data-aspect="4:3">4:3</button>
+                <button data-aspect="1:1">1:1</button>
+                <button data-aspect="4:5">4:5</button>
+                <button data-aspect="9:16">9:16</button>
+                <button data-aspect="zoomout">+25%</button>
+                <button data-aspect="wide">+50% L/R</button>
+              </div>
+              <div class="row-4">
+                <div class="pad-field"><label id="lblPadL"></label><input type="number" id="padL" value="0" min="0" max="2048" step="32"></div>
+                <div class="pad-field"><label id="lblPadR"></label><input type="number" id="padR" value="0" min="0" max="2048" step="32"></div>
+                <div class="pad-field"><label id="lblPadT"></label><input type="number" id="padT" value="0" min="0" max="2048" step="32"></div>
+                <div class="pad-field"><label id="lblPadB"></label><input type="number" id="padB" value="0" min="0" max="2048" step="32"></div>
+              </div>
+              <div class="slider-row">
+                <div class="row">
+                  <span class="hint" id="lblOverlap"></span>
+                  <span class="hint" id="overlapVal">20 px</span>
+                </div>
+                <input type="range" id="overlapRange" min="0" max="64" value="20">
+              </div>
+              <div class="row">
+                <span class="hint" id="lblBorderFill"></span>
+                <select id="outpaintFill" style="padding:4px 7px;font-size:11.5px;">
+                  <option value="white" id="optFillWhite"></option>
+                  <option value="gray" id="optFillGray"></option>
+                  <option value="black" id="optFillBlack"></option>
+                  <option value="edge_blur" id="optFillEdge"></option>
+                </select>
+              </div>
+              <div class="hint" id="outpaintInfo"></div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title">
+              <span id="promptLabel"></span>
+              <span style="font-weight:400;text-transform:none;">Ctrl+Enter</span>
+            </div>
+            <textarea id="promptInput"></textarea>
+          </div>
+
+          <div class="section">
+            <div class="card">
+              <label class="check-row">
+                <input type="checkbox" id="autoPrefixCheck" checked>
+                <span id="lblAutoPrefix"></span>
+              </label>
+              <input type="text" id="prefixInput" value="Edit Image 1 strictly inside the white masked region shown in Image 2, keeping everything outside unchanged: ">
+              <div class="hint" id="modeHint"></div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title"><span id="pixelLockTitle"></span></div>
+            <div class="card">
+              <label class="check-row">
+                <input type="checkbox" id="pixelLockCheck" checked>
+                <span id="lblPixelLock"></span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="colorMatchCheck">
+                <span id="lblColorMatch"></span>
+              </label>
+              <div class="slider-row">
+                <div class="row"><span class="hint" id="lblColorMatchStr"></span><span class="hint" id="colorMatchVal">80%</span></div>
+                <input type="range" id="colorMatchRange" min="0" max="100" value="80">
+              </div>
+              <div class="slider-row">
+                <div class="row"><span class="hint" id="lblFeather"></span><span class="hint" id="featherVal">12 px</span></div>
+                <input type="range" id="featherRange" min="0" max="48" value="12">
+              </div>
+              <div class="slider-row">
+                <div class="row"><span class="hint" id="lblExpand"></span><span class="hint" id="expandVal">4 px</span></div>
+                <input type="range" id="expandRange" min="0" max="24" value="4">
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title">
+              <span id="extraRefsTitle"></span>
+              <button id="addRefBtn" style="padding:3px 8px;font-size:11px;"></button>
+              <input type="file" id="refFileInput" accept="image/*" multiple hidden>
+            </div>
+            <div class="extra-refs" id="extraRefsList"></div>
+          </div>
+
+          <div class="section">
+            <span class="hint" id="editSizeTitle"></span>
+            <select id="sizePreset">
+              <option value="auto" id="optSizeAuto"></option>
+              <option value="auto_hd" id="optSizeAutoHd"></option>
+              <option value="native" id="optSizeNative"></option>
+              <option value="1024x1024">1024 × 1024</option>
+              <option value="1280x768">1280 × 768</option>
+              <option value="1536x864">1536 × 864</option>
+              <option value="1024x768">1024 × 768</option>
+              <option value="768x1024">768 × 1024</option>
+              <option value="custom" id="optSizeCustom"></option>
+            </select>
+            <div class="row-2 hidden" id="customSizeRow">
+              <input type="number" id="customW" value="1024" min="32" max="4096" step="32">
+              <input type="number" id="customH" value="1024" min="32" max="4096" step="32">
+            </div>
+            <span class="hint" id="resolvedSizeHint"></span>
+          </div>
+        </div>
+
+        <!-- ========== SHARED LoRA PANEL ========== -->
+        <div class="section">
+          <div class="section-title">
+            <span><span id="loraTitle"></span> <span id="loraCountBadge" style="font-weight:400;"></span></span>
+            <button id="refreshLorasBtn" style="padding:2px 7px;font-size:11px;">↻</button>
+          </div>
+          <div class="card" id="loraContainer"></div>
+        </div>
+
+        <!-- ========== SHARED ADVANCED SETTINGS ========== -->
+        <details>
+          <summary id="advSummary"></summary>
+          <div class="card" style="margin-top:8px;">
+            <div class="row-2">
+              <div class="section">
+                <span class="hint" id="lblSteps"></span>
+                <input type="number" id="stepsInput" min="2" max="100">
+              </div>
+              <div class="section">
+                <span class="hint">Guidance Scale</span>
+                <input type="number" id="guidanceInput" min="0" max="100" step="0.1">
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="section">
+                <span class="hint">Seed</span>
+                <div class="row" style="gap:4px;">
+                  <input type="number" id="seedInput" min="0" style="width:100%;">
+                  <button id="lockSeedBtn" style="padding:5px 7px;">🔒</button>
+                  <button id="randSeedBtn" style="padding:5px 7px;">🎲</button>
+                </div>
+              </div>
+              <div class="section">
+                <span class="hint" id="lblBg"></span>
+                <select id="bgSelect">
+                  <option value="auto">Auto</option>
+                  <option value="opaque">Opaque</option>
+                  <option value="transparent" id="optBgTrans"></option>
+                </select>
+              </div>
+            </div>
+
+            <div class="section" id="editNegWrap">
+              <span class="hint" id="lblEditNeg"></span>
+              <input type="text" id="negPromptInput">
+            </div>
+
+            <label class="check-row">
+              <input type="checkbox" id="autoSaveCheck" checked>
+              <span id="lblAutoSave"></span>
+            </label>
+          </div>
+        </details>
+      </div>
+
+      <div class="sidebar-footer">
+        <div id="infoBox" class="info-box"></div>
+        <div id="errorBox" class="error-box"></div>
+        <div class="row">
+          <span class="hint" id="lblVariants"></span>
+          <div class="n-pills" id="nPills">
+            <button data-n="1" class="active">1</button>
+            <button data-n="2">2</button>
+            <button data-n="3">3</button>
+            <button data-n="4">4</button>
+          </div>
+          <span class="hint" id="quickSizeBadge">1024×1024</span>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button id="runBtn" class="primary run-btn"></button>
+          <button id="cancelBtn" class="danger" style="display:none;padding:10px 12px;">Stop</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="brushCursor"></div>
+
+<div class="modal-bg" id="maskModal">
+  <div class="modal">
+    <div class="row">
+      <strong id="maskModalTitle"></strong>
+      <button id="closeMaskModal">✕</button>
+    </div>
+    <img id="maskModalImg" alt="Mask">
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // --- Bilingual i18n dictionary (EN default, DE toggle) ---
+  const I18N = {
+    en: {
+      tabGenerate: "✨ Generate",
+      tabEdit: "🖌️ Edit & Outpaint",
+      gufoUrlTitle: "Gufo image server URL",
+      modelAuto: "Model: Auto",
+      checkBtn: "Check",
+      checking: "Checking…",
+      connected: "Connected",
+      offline: "Offline",
+      toolBrush: "🖌️ Brush",
+      toolBrushTitle: "Brush (B)",
+      toolEraser: "🧽 Eraser",
+      toolEraserTitle: "Eraser (E)",
+      brushSizeTitle: "Brush size ([ / ] or Alt+Wheel)",
+      undoTitle: "Undo (Ctrl+Z)",
+      redoTitle: "Redo (Ctrl+Shift+Z)",
+      invertTitle: "Invert mask",
+      clearMask: "✕ Mask",
+      clearMaskTitle: "Clear mask",
+      toggleMaskTitle: "Toggle mask overlay (M)",
+      previewMaskTitle: "Preview exact B/W mask PNG",
+      zoomOutTitle: "Zoom out",
+      zoomFitTitle: "Fit to view (0)",
+      zoomInTitle: "Zoom in",
+      compare: "◧ Compare",
+      compareTitle: "Before/After split slider",
+      viewOriginal: "Original",
+      viewResult: "Result",
+      openImage: "📂 Load Image",
+      genEmptyTitle: "Generate a new image",
+      genEmptyDesc: "Describe your image on the right, pick an aspect ratio (and optional LoRAs), and press <strong>Ctrl+Enter</strong>.<br><br>Send any generated image straight into the <strong>Edit &amp; Outpaint</strong> tab with one click.",
+      sendToEdit: "🖌️ Edit / Outpaint",
+      savePng: "⬇ Save PNG",
+      dropTitle: "Load an image to edit or outpaint",
+      dropDesc: "Drop a PNG/JPG/AVIF here, paste with <strong>Ctrl+V</strong>, or pick a file.<br><strong>Scroll</strong> to zoom, <strong>Space + Drag</strong> to pan, <strong>Alt + Scroll</strong> for brush size.",
+      dropPick: "📂 Choose Image",
+      historyEmpty: "No generations yet.",
+      useAsBase: "↺ Use as Base",
+      useAsBaseTitle: "Use current result (with Pixel-Lock) as new base image",
+      downloadShort: "⬇ PNG",
+      genPromptTitle: "Prompt",
+      genPromptPh: "e.g. A sleeping ginger cat on a sunlit wooden windowsill, warm morning light, 50mm film photography…",
+      genFormatTitle: "Aspect Ratio & Size",
+      custom: "Custom",
+      widthPh: "Width",
+      heightPh: "Height",
+      genNegTitle: "Negative Prompt (optional)",
+      genNegPh: "e.g. blurry, watermark, text, distorted",
+      editModeTitle: "Edit Mode",
+      modeBrush: "Brush Edit",
+      modeOutpaint: "Outpaint",
+      modeAnnot: "Annotated",
+      modeFull: "Full Image",
+      outpaintTitle: "Outpainting · Extend Canvas",
+      outpaintAspectHint: "Target aspect ratio (symmetric around original):",
+      padL: "Left", padR: "Right", padT: "Top", padB: "Bottom",
+      lblOverlap: "Seam overlap into original",
+      lblBorderFill: "Border fill",
+      optFillWhite: "Pure White (no LoRA, 2 refs)",
+      optFillGray: "Flat Gray #808080 (AusBoss Outpaint LoRA, 1 ref)",
+      optFillBlack: "Pure Black (for white scenes, 2 refs)",
+      optFillEdge: "Edge Stretch + Blur",
+      outpaintInfoEmpty: "Pick an aspect ratio or enter pixels per side.",
+      outpaintInfoActive: (sw, sh, w, h, p, ov) => `Original ${sw}×${sh} → Extended ${w}×${h} (L+${p.l} R+${p.r} T+${p.t} B+${p.b}, overlap ${ov}px).`,
+      outpaintInfoOrig: (sw, sh) => `Original ${sw}×${sh}. Pick an aspect ratio or enter pixels per side.`,
+      promptEditLabel: "Instruction / Prompt",
+      promptOutpaintLabel: "Scene / Instruction (optional)",
+      promptEditPh: "e.g. Place a realistic black crow perched on the masked shoulder…",
+      promptOutpaintPh: "Optional — leave blank for automatic scene continuation, or describe e.g. 'dense tropical jungle'…",
+      lblAutoPrefix: "Automatic mask / outpaint prompt prefix",
+      hintBrush: "Sends <code>image[]=@original.png</code> + <code>image[]=@mask.png</code> (white = edit, black = keep) with <code>strength=1</code>.",
+      hintOutpaint: "Extends the canvas around your original and marks the new border (+ overlap) as the edit mask. Prompt is optional!",
+      hintAnnot: "Draws your red brush highlight directly on the original and sends 1 annotated reference image.",
+      hintFull: "Ignores the mask and edits the entire image using your text instruction (1 reference).",
+      pixelLockTitle: "Pixel-Lock (Live Post-Composite)",
+      lblPixelLock: "Keep 100% original pixels outside mask",
+      lblColorMatch: "Edge color-match (optional, for uniform backgrounds)",
+      lblColorMatchStr: "Color-match strength",
+      lblFeather: "Soft edge (Feather)",
+      lblExpand: "Expand composite mask",
+      extraRefsTitle: "Extra References (optional)",
+      addRef: "+ Image",
+      extraRefsEmpty: "Optional: object or style reference image.",
+      editSizeTitle: "Output size (Edit / Outpaint)",
+      optSizeAuto: "Auto (match canvas, 32-grid, max ~1024²)",
+      optSizeAutoHd: "Auto HD (match canvas, max ~1.5 MP)",
+      optSizeNative: "Exact canvas size (32-grid)",
+      optSizeCustom: "Custom",
+      targetSize: (w, h) => `Target resolution: ${w} × ${h} px`,
+      loraTitle: "LoRA Adapters",
+      loraRefreshTitle: "Reload LoRAs from Gufo server",
+      loraNoneBadge: "(0 loaded)",
+      loraCountBadge: (a, t) => `(${a}/${t} active)`,
+      loraEmptyHtml: "No LoRAs registered on the Gufo server.<br>Start Gufo with <code>--lora name=/path/to/adapter.safetensors</code> and click <code>↻</code>.",
+      advSummary: "Advanced Parameters (Steps, Seed, Guidance, Auto-Save…)",
+      lblSteps: "Steps (blank = default)",
+      stepsPh: "8 Turbo / 40 Base",
+      defaultPh: "Default",
+      randomPh: "Random",
+      lockSeedTitle: "Use last seed",
+      randSeedTitle: "Random seed (clear)",
+      lblBg: "Background",
+      optBgTrans: "Transparent (RGBA)",
+      lblEditNeg: "Negative Prompt (Edit)",
+      editNegPh: "e.g. blurry, seam, border, frame",
+      lblAutoSave: "Auto-save results to <code>outputs/</code>",
+      lblVariants: "Variants (<code>n</code>):",
+      btnRunGen: "✨ Generate Image",
+      btnRunOutpaint: "✨ Run Outpaint",
+      btnRunEdit: "✨ Run Edit",
+      maskModalTitle: "Mask PNG (white = generate/edit, black = keep)",
+      badgeCompare: "Left: Base · Right: Result",
+      badgeResult: "Result",
+      badgeLockCm: " · Pixel-Lock + Color-Match",
+      badgeLock: " · Pixel-Lock",
+      badgeRaw: " · Raw output",
+      errNoPrompt: "Please enter a prompt first.",
+      errNoImage: "Please load an image first (or switch to the 'Generate' tab above).",
+      errNoEditPrompt: "Please enter an edit instruction first.",
+      errNoOutpaintPad: "For outpainting, pick an aspect ratio or set at least one border > 0.",
+      errLoadFirst: "Please load an image first.",
+      errNoData: "No image data (b64_json) in server response.",
+      errDecode: "Failed to decode PNG image.",
+      running: (lbl, sz, n, ln, seed, s) => `${lbl} running (${sz}, n=${n}${ln}, seed ${seed})… ${s} s`,
+      lblRunningGen: "Generation",
+      lblRunningOutpaint: "Outpaint",
+      lblRunningBrush: "Brush Edit",
+      lblRunningEdit: "Edit",
+      doneInfo: (s, cnt, sz, seed) => `Done in ${s} s (${cnt}× ${sz}, seed ${seed}).`,
+      aborted: "Cancelled.",
+    },
+    de: {
+      tabGenerate: "✨ Generieren",
+      tabEdit: "🖌️ Bearbeiten & Outpaint",
+      gufoUrlTitle: "Gufo Image-Server URL",
+      modelAuto: "Modell: Auto",
+      checkBtn: "Prüfen",
+      checking: "Prüfe…",
+      connected: "Verbunden",
+      offline: "Offline",
+      toolBrush: "🖌️ Pinsel",
+      toolBrushTitle: "Pinsel (Taste B)",
+      toolEraser: "🧽 Radieren",
+      toolEraserTitle: "Radiergummi (Taste E)",
+      brushSizeTitle: "Pinselgröße ([ / ] oder Alt+Mausrad)",
+      undoTitle: "Rückgängig (Ctrl+Z)",
+      redoTitle: "Wiederholen (Ctrl+Shift+Z)",
+      invertTitle: "Maske invertieren",
+      clearMask: "✕ Maske",
+      clearMaskTitle: "Maske löschen",
+      toggleMaskTitle: "Masken-Overlay ein/aus (Taste M)",
+      previewMaskTitle: "Exaktes S/W-Masken-PNG anzeigen",
+      zoomOutTitle: "Herauszoomen",
+      zoomFitTitle: "Einpassen (Taste 0)",
+      zoomInTitle: "Hineinzoomen",
+      compare: "◧ Vergleich",
+      compareTitle: "Vorher/Nachher-Schieberegler",
+      viewOriginal: "Original",
+      viewResult: "Ergebnis",
+      openImage: "📂 Bild laden",
+      genEmptyTitle: "Neues Bild generieren",
+      genEmptyDesc: "Beschreibe rechts dein Wunschmotiv, wähle Format (und optional LoRAs) und drücke <strong>Ctrl+Enter</strong>.<br><br>Jedes generierte Bild kannst du mit einem Klick in den <strong>Bearbeiten &amp; Outpaint</strong>-Tab übernehmen.",
+      sendToEdit: "🖌️ Im Editor bearbeiten / Outpaint",
+      savePng: "⬇ PNG speichern",
+      dropTitle: "Bild zum Bearbeiten oder Outpainten laden",
+      dropDesc: "Ziehe ein Bild hierher, füge es mit <strong>Ctrl+V</strong> ein oder wähle eine Datei.<br>Mit <strong>Mausrad</strong> zoomen, <strong>Leertaste + Ziehen</strong> verschieben, <strong>Alt + Mausrad</strong> für Pinselgröße.",
+      dropPick: "📂 Bild auswählen",
+      historyEmpty: "Noch keine Generierungen.",
+      useAsBase: "↺ Als Basis",
+      useAsBaseTitle: "Aktuelles Ergebnis (inkl. Pixel-Lock) als neues Basisbild übernehmen",
+      downloadShort: "⬇ PNG",
+      genPromptTitle: "Prompt",
+      genPromptPh: "z. B. Eine schlafende rote Katze auf einer sonnigen Fensterbank, warmes Morgenlicht, analoge Fotografie, 50mm…",
+      genFormatTitle: "Format & Auflösung",
+      custom: "Eigene",
+      widthPh: "Breite",
+      heightPh: "Höhe",
+      genNegTitle: "Negative Prompt (optional)",
+      genNegPh: "z. B. blurry, watermark, text, distorted",
+      editModeTitle: "Bearbeitungsmodus",
+      modeBrush: "Pinsel-Edit",
+      modeOutpaint: "Outpaint",
+      modeAnnot: "Annotiert",
+      modeFull: "Vollbild",
+      outpaintTitle: "Outpainting · Canvas erweitern",
+      outpaintAspectHint: "Ziel-Seitenverhältnis (symmetrisch ums Original):",
+      padL: "Links", padR: "Rechts", padT: "Oben", padB: "Unten",
+      lblOverlap: "Naht-Überlappung ins Original",
+      lblBorderFill: "Rand-Vorfüllung",
+      optFillWhite: "Reinweiß (ohne LoRA, 2 Refs)",
+      optFillGray: "Grau #808080 (AusBoss Outpaint-LoRA, 1 Ref)",
+      optFillBlack: "Reinschwarz (bei weißem Motiv, 2 Refs)",
+      optFillEdge: "Rand-Stretch + Blur",
+      outpaintInfoEmpty: "Wähle ein Seitenverhältnis oder trage Pixel pro Seite ein.",
+      outpaintInfoActive: (sw, sh, w, h, p, ov) => `Original ${sw}×${sh} → Erweitert ${w}×${h} (L+${p.l} R+${p.r} O+${p.t} U+${p.b}, Overlap ${ov}px).`,
+      outpaintInfoOrig: (sw, sh) => `Original ${sw}×${sh}. Wähle ein Seitenverhältnis oder trage Pixel pro Seite ein.`,
+      promptEditLabel: "Anweisung / Prompt",
+      promptOutpaintLabel: "Szene / Anweisung (optional)",
+      promptEditPh: "z. B. Setze eine realistische schwarze Krähe auf die markierte Schulter…",
+      promptOutpaintPh: "Optional — leer lassen für automatische Erweiterung, oder z. B. 'dichter tropischer Dschungel'…",
+      lblAutoPrefix: "Automatischer Masken-/Outpaint-Prefix",
+      hintBrush: "Sendet <code>image[]=@original.png</code> + <code>image[]=@mask.png</code> (weiß = ändern, schwarz = behalten) mit <code>strength=1</code>.",
+      hintOutpaint: "Erweitert das Canvas um dein Original und markiert den neuen Rand (+ Überlappung) als weiße Maske. Prompt ist optional!",
+      hintAnnot: "Zeichnet deine Pinselmarkierung rot halbtransparent auf das Original und sendet 1 annotiertes Referenzbild.",
+      hintFull: "Ignoriert die Maske und bearbeitet das gesamte Bild per Textanweisung (1 Referenzbild).",
+      pixelLockTitle: "Pixel-Lock (Live nach Generierung)",
+      lblPixelLock: "Außerhalb der Maske 100 % Original behalten",
+      lblColorMatch: "Rand-Farbabgleich (optional, bei homogenem Hintergrund)",
+      lblColorMatchStr: "Farbabgleich-Stärke",
+      lblFeather: "Weiche Kante (Feather)",
+      lblExpand: "Maske im Composite erweitern",
+      extraRefsTitle: "Extra-Referenzen (optional)",
+      addRef: "+ Bild",
+      extraRefsEmpty: "Optional: Objekt/Stil als weitere Referenz.",
+      editSizeTitle: "Ausgabegröße (Bearbeiten / Outpaint)",
+      optSizeAuto: "Auto (wie Canvas, 32er-Raster, max ~1024²)",
+      optSizeAutoHd: "Auto HD (wie Canvas, max ~1.5 MP)",
+      optSizeNative: "Exakte Canvas-Größe (32er-Raster)",
+      optSizeCustom: "Benutzerdefiniert",
+      targetSize: (w, h) => `Zielauflösung: ${w} × ${h} px`,
+      loraTitle: "LoRA-Adapter",
+      loraRefreshTitle: "LoRAs vom Gufo-Server neu laden",
+      loraNoneBadge: "(0 geladen)",
+      loraCountBadge: (a, t) => `(${a}/${t} aktiv)`,
+      loraEmptyHtml: "Keine LoRAs am Gufo-Server registriert.<br>Starte Gufo mit <code>--lora name=/pfad/zur/lora.safetensors</code> und klicke <code>↻</code>.",
+      advSummary: "Erweiterte Parameter (Steps, Seed, Guidance, Auto-Save…)",
+      lblSteps: "Steps (leer = Default)",
+      stepsPh: "8 Turbo / 40 Base",
+      defaultPh: "Default",
+      randomPh: "Zufall",
+      lockSeedTitle: "Letzten Seed übernehmen",
+      randSeedTitle: "Zufälliger Seed (leeren)",
+      lblBg: "Hintergrund",
+      optBgTrans: "Transparent (RGBA)",
+      lblEditNeg: "Negative Prompt (Bearbeiten)",
+      editNegPh: "z. B. blurry, seam, border, frame",
+      lblAutoSave: "Ergebnisse automatisch in <code>outputs/</code> speichern",
+      lblVariants: "Varianten (<code>n</code>):",
+      btnRunGen: "✨ Bild generieren",
+      btnRunOutpaint: "✨ Outpaint starten",
+      btnRunEdit: "✨ Bearbeiten",
+      maskModalTitle: "Masken-PNG (weiß = generieren/ändern, schwarz = behalten)",
+      badgeCompare: "Links: Basis · Rechts: Ergebnis",
+      badgeResult: "Ergebnis",
+      badgeLockCm: " · Pixel-Lock + Farbabgleich",
+      badgeLock: " · Pixel-Lock",
+      badgeRaw: " · Rohausgabe",
+      errNoPrompt: "Bitte zuerst einen Prompt eingeben.",
+      errNoImage: "Bitte zuerst ein Bild laden (oder oben zu 'Generieren' wechseln).",
+      errNoEditPrompt: "Bitte zuerst eine Bearbeitungsanweisung eingeben.",
+      errNoOutpaintPad: "Für Outpainting zuerst ein Seitenverhältnis wählen oder Ränder > 0 setzen.",
+      errLoadFirst: "Bitte zuerst ein Bild laden.",
+      errNoData: "Keine Bilddaten (b64_json) in der Server-Antwort.",
+      errDecode: "PNG-Dekodierung fehlgeschlagen.",
+      running: (lbl, sz, n, ln, seed, s) => `${lbl} läuft (${sz}, n=${n}${ln}, Seed ${seed})… ${s} s`,
+      lblRunningGen: "Generierung",
+      lblRunningOutpaint: "Outpaint",
+      lblRunningBrush: "Pinsel-Edit",
+      lblRunningEdit: "Bearbeitung",
+      doneInfo: (s, cnt, sz, seed) => `Fertig in ${s} s (${cnt}× ${sz}, Seed ${seed}).`,
+      aborted: "Abgebrochen.",
+    },
+  };
+
+  // State
+  const state = {
+    lang: localStorage.getItem("gufo_studio_lang") === "de" ? "de" : "en",
+    view: "generate",
+    connState: "checking", // checking | ok | err
+    connModel: "",
+    genSizePreset: "1024x1024",
+    loras: [],
+    sourceImg: null,
+    srcW: 0,
+    srcH: 0,
+    pad: { l: 0, r: 0, t: 0, b: 0 },
+    imgW: 0,
+    imgH: 0,
+    hasImage: false,
+    tool: "brush",
+    brushSize: 44,
+    showMask: true,
+    mode: "orig_plus_mask",
+    nVariants: 1,
+    drawing: false,
+    lastPt: null,
+    undoStack: [],
+    redoStack: [],
+    extraRefs: [],
+    history: [],
+    activeHistIdx: -1,
+    showingResult: false,
+    compareMode: false,
+    splitPos: 0.5,
+    draggingSplit: false,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    spaceDown: false,
+    panning: false,
+    panStart: null,
+    abortCtrl: null,
+    lastSeed: null,
+  };
+
+  function T() { return I18N[state.lang]; }
+
+  // Canvases
+  const baseCanvas = $("baseCanvas");
+  const baseCtx = baseCanvas.getContext("2d");
+  const overlayCanvas = $("overlayCanvas");
+  const overlayCtx = overlayCanvas.getContext("2d");
+  const resultCanvas = $("resultCanvas");
+  const resultCtx = resultCanvas.getContext("2d");
+  const maskCanvas = document.createElement("canvas");
+  const maskCtx = maskCanvas.getContext("2d");
+  const compCanvas = document.createElement("canvas");
+  const compCtx = compCanvas.getContext("2d");
+
+  const PREFIX_DEFAULTS = {
+    orig_plus_mask: "Edit Image 1 strictly inside the white masked region shown in Image 2, keeping everything outside unchanged: ",
+    outpaint: "Fill the empty white border area of Image 1 (marked white in Image 2) by seamlessly continuing the scene, background, lighting, colors, and depth of field from the original image. Keep the unmasked original area unchanged. No blank space, no border, no frame. ",
+    annotated: "Edit the area marked with the red highlight in the image, removing the red highlight completely and keeping everything else unchanged: ",
+    full_edit: "",
+  };
+
+  function getOutpaintPrefix() {
+    const fill = $("outpaintFill").value;
+    if (fill === "gray") {
+      return "Outpaint and seamlessly extend the image into the flat gray area, naturally continuing the scene, background, lighting, colors, and depth of field while keeping the original image in place. ";
+    }
+    const colorWord = fill === "black" ? "black" : (fill === "edge_blur" ? "blurred outer" : "white");
+    return `Fill the empty ${colorWord} border area of Image 1 (marked white in Image 2) by seamlessly continuing the scene, background, lighting, colors, and depth of field from the original image. Keep the unmasked original area unchanged. No blank space, no border, no frame. `;
+  }
+
+  function applyLanguage() {
+    const t = T();
+    document.documentElement.lang = state.lang;
+    $("langEn").classList.toggle("active", state.lang === "en");
+    $("langDe").classList.toggle("active", state.lang === "de");
+
+    $("tabGenerate").textContent = t.tabGenerate;
+    $("tabEdit").textContent = t.tabEdit;
+    $("gufoUrl").title = t.gufoUrlTitle;
+    const autoOpt = $("modelSelect").querySelector('option[value=""]');
+    if (autoOpt) autoOpt.textContent = t.modelAuto;
+    $("checkConnBtn").textContent = t.checkBtn;
+    renderConnStatus();
+
+    $("toolBrush").textContent = t.toolBrush;
+    $("toolBrush").title = t.toolBrushTitle;
+    $("toolEraser").textContent = t.toolEraser;
+    $("toolEraser").title = t.toolEraserTitle;
+    $("brushSizeWrap").title = t.brushSizeTitle;
+    $("undoBtn").title = t.undoTitle;
+    $("redoBtn").title = t.redoTitle;
+    $("invertMaskBtn").title = t.invertTitle;
+    $("clearMaskBtn").textContent = t.clearMask;
+    $("clearMaskBtn").title = t.clearMaskTitle;
+    $("toggleMaskBtn").title = t.toggleMaskTitle;
+    $("previewMaskBtn").title = t.previewMaskTitle;
+    $("zoomOutBtn").title = t.zoomOutTitle;
+    $("zoomFitBtn").title = t.zoomFitTitle;
+    $("zoomInBtn").title = t.zoomInTitle;
+    $("compareBtn").textContent = t.compare;
+    $("compareBtn").title = t.compareTitle;
+    $("openFileBtn").textContent = t.openImage;
+
+    $("genEmptyTitle").textContent = t.genEmptyTitle;
+    $("genEmptyDesc").innerHTML = t.genEmptyDesc;
+    $("sendToEditBtn").textContent = t.sendToEdit;
+    $("genDownloadBtn").textContent = t.savePng;
+
+    $("dropTitle").textContent = t.dropTitle;
+    $("dropDesc").innerHTML = t.dropDesc;
+    $("dropPickBtn").textContent = t.dropPick;
+    $("useAsBaseBtn").textContent = t.useAsBase;
+    $("useAsBaseBtn").title = t.useAsBaseTitle;
+    $("downloadBtn").textContent = t.downloadShort;
+
+    $("genPromptTitle").textContent = t.genPromptTitle;
+    $("genPromptInput").placeholder = t.genPromptPh;
+    $("genFormatTitle").textContent = t.genFormatTitle;
+    $("genCustomBtn").textContent = t.custom;
+    $("genCustomW").placeholder = t.widthPh;
+    $("genCustomH").placeholder = t.heightPh;
+    $("genNegTitle").textContent = t.genNegTitle;
+    $("genNegPromptInput").placeholder = t.genNegPh;
+
+    $("editModeTitle").textContent = t.editModeTitle;
+    $("modeBrushBtn").textContent = t.modeBrush;
+    $("modeOutpaintBtn").textContent = t.modeOutpaint;
+    $("modeAnnotBtn").textContent = t.modeAnnot;
+    $("modeFullBtn").textContent = t.modeFull;
+
+    $("outpaintTitle").textContent = t.outpaintTitle;
+    $("outpaintAspectHint").textContent = t.outpaintAspectHint;
+    $("lblPadL").textContent = t.padL;
+    $("lblPadR").textContent = t.padR;
+    $("lblPadT").textContent = t.padT;
+    $("lblPadB").textContent = t.padB;
+    $("lblOverlap").textContent = t.lblOverlap;
+    $("lblBorderFill").textContent = t.lblBorderFill;
+    $("optFillWhite").textContent = t.optFillWhite;
+    $("optFillGray").textContent = t.optFillGray;
+    $("optFillBlack").textContent = t.optFillBlack;
+    $("optFillEdge").textContent = t.optFillEdge;
+    updateOutpaintInfoText();
+
+    $("lblAutoPrefix").textContent = t.lblAutoPrefix;
+    updateModeTexts();
+
+    $("pixelLockTitle").textContent = t.pixelLockTitle;
+    $("lblPixelLock").textContent = t.lblPixelLock;
+    $("lblColorMatch").textContent = t.lblColorMatch;
+    $("lblColorMatchStr").textContent = t.lblColorMatchStr;
+    $("lblFeather").textContent = t.lblFeather;
+    $("lblExpand").textContent = t.lblExpand;
+
+    $("extraRefsTitle").textContent = t.extraRefsTitle;
+    $("addRefBtn").textContent = t.addRef;
+    renderExtraRefs();
+
+    $("editSizeTitle").textContent = t.editSizeTitle;
+    $("optSizeAuto").textContent = t.optSizeAuto;
+    $("optSizeAutoHd").textContent = t.optSizeAutoHd;
+    $("optSizeNative").textContent = t.optSizeNative;
+    $("optSizeCustom").textContent = t.optSizeCustom;
+    $("customW").placeholder = t.widthPh;
+    $("customH").placeholder = t.heightPh;
+
+    $("loraTitle").textContent = t.loraTitle;
+    $("refreshLorasBtn").title = t.loraRefreshTitle;
+    renderLoras();
+
+    $("advSummary").textContent = t.advSummary;
+    $("lblSteps").textContent = t.lblSteps;
+    $("stepsInput").placeholder = t.stepsPh;
+    $("guidanceInput").placeholder = t.defaultPh;
+    $("seedInput").placeholder = t.randomPh;
+    $("lockSeedBtn").title = t.lockSeedTitle;
+    $("randSeedBtn").title = t.randSeedTitle;
+    $("lblBg").textContent = t.lblBg;
+    $("optBgTrans").textContent = t.optBgTrans;
+    $("lblEditNeg").textContent = t.lblEditNeg;
+    $("negPromptInput").placeholder = t.editNegPh;
+    $("lblAutoSave").innerHTML = t.lblAutoSave;
+    $("lblVariants").innerHTML = t.lblVariants;
+    $("maskModalTitle").textContent = t.maskModalTitle;
+
+    updateSizeHint();
+    updateToolbarButtons();
+    renderHistory();
+    renderActiveResult();
+  }
+
+  function setLang(lang) {
+    state.lang = lang === "de" ? "de" : "en";
+    localStorage.setItem("gufo_studio_lang", state.lang);
+    applyLanguage();
+  }
+
+  function renderConnStatus() {
+    const t = T();
+    const pill = $("statusPill");
+    const txt = $("statusText");
+    if (state.connState === "ok") {
+      pill.className = "status-pill ok";
+      txt.textContent = state.connModel ? `${t.connected} · ${state.connModel}` : t.connected;
+    } else if (state.connState === "err") {
+      pill.className = "status-pill err";
+      txt.textContent = t.offline;
+    } else {
+      pill.className = "status-pill";
+      txt.textContent = t.checking;
+    }
+  }
+
+  function updateModeTexts() {
+    const t = T();
+    const hints = {
+      orig_plus_mask: t.hintBrush,
+      outpaint: t.hintOutpaint,
+      annotated: t.hintAnnot,
+      full_edit: t.hintFull,
+    };
+    $("modeHint").innerHTML = hints[state.mode] || "";
+    $("promptLabel").textContent = state.mode === "outpaint" ? t.promptOutpaintLabel : t.promptEditLabel;
+    $("promptInput").placeholder = state.mode === "outpaint" ? t.promptOutpaintPh : t.promptEditPh;
+  }
+
+  function updateOutpaintInfoText() {
+    const t = T();
+    if (!state.sourceImg) { $("outpaintInfo").textContent = t.outpaintInfoEmpty; return; }
+    if (hasOutpaintPad()) {
+      const ov = parseInt($("overlapRange").value, 10) || 0;
+      $("outpaintInfo").textContent = t.outpaintInfoActive(state.srcW, state.srcH, state.imgW, state.imgH, state.pad, ov);
+    } else {
+      $("outpaintInfo").textContent = t.outpaintInfoOrig(state.srcW, state.srcH);
+    }
+  }
+
+  // --- Helpers ---
+  function showError(msg) {
+    const box = $("errorBox");
+    if (!msg) { box.classList.remove("visible"); box.textContent = ""; return; }
+    box.textContent = msg;
+    box.classList.add("visible");
+  }
+  function showInfo(msg) {
+    const box = $("infoBox");
+    if (!msg) { box.classList.remove("visible"); box.textContent = ""; return; }
+    box.textContent = msg;
+    box.classList.add("visible");
+  }
+  function snap32(v) { return Math.min(4096, Math.max(32, Math.round(v / 32) * 32)); }
+  function hasOutpaintPad() { return state.pad.l > 0 || state.pad.r > 0 || state.pad.t > 0 || state.pad.b > 0; }
+
+  // --- View Switcher ---
+  function setView(view) {
+    state.view = view;
+    const isGen = view === "generate";
+    $("tabGenerate").classList.toggle("active", isGen);
+    $("tabEdit").classList.toggle("active", !isGen);
+
+    $("genStage").classList.toggle("hidden", !isGen);
+    $("genControls").classList.toggle("hidden", !isGen);
+    $("editToolbar").classList.toggle("hidden", isGen);
+    $("editStage").classList.toggle("hidden", isGen);
+    $("editControls").classList.toggle("hidden", isGen);
+    $("useAsBaseBtn").classList.toggle("hidden", isGen);
+    $("editNegWrap").classList.toggle("hidden", isGen);
+    brushCursor.style.display = "none";
+
+    if (isGen) renderGeneratePreview();
+    else { updateCanvasLayout(); renderActiveResult(); }
+    updateSizeHint();
+    updateToolbarButtons();
+    showError("");
+  }
+
+  function resolveOutputSize() {
+    if (state.view === "generate") {
+      if (state.genSizePreset === "custom") {
+        return { w: snap32(parseInt($("genCustomW").value || "1024", 10)), h: snap32(parseInt($("genCustomH").value || "1024", 10)) };
+      }
+      const [w, h] = state.genSizePreset.split("x").map((n) => parseInt(n, 10));
+      return { w, h };
+    }
+    const preset = $("sizePreset").value;
+    if (preset === "custom") {
+      return { w: snap32(parseInt($("customW").value || "1024", 10)), h: snap32(parseInt($("customH").value || "1024", 10)) };
+    }
+    if (preset.includes("x")) {
+      const [w, h] = preset.split("x").map((n) => parseInt(n, 10));
+      return { w, h };
+    }
+    if (!state.hasImage) return { w: 1024, h: 1024 };
+    if (preset === "native") {
+      let w = snap32(state.imgW), h = snap32(state.imgH);
+      while (w * h > 4718592) { w = snap32(w * 0.9); h = snap32(h * 0.9); }
+      return { w, h };
+    }
+    const maxArea = preset === "auto_hd" ? 1500000 : 1048576;
+    const area = state.imgW * state.imgH;
+    const scale = area > maxArea ? Math.sqrt(maxArea / area) : 1;
+    return { w: snap32(state.imgW * scale), h: snap32(state.imgH * scale) };
+  }
+
+  function updateSizeHint() {
+    const { w, h } = resolveOutputSize();
+    $("genSizeHint").textContent = `${w} × ${h} px`;
+    $("resolvedSizeHint").textContent = T().targetSize(w, h);
+    $("quickSizeBadge").textContent = `${w}×${h}`;
+  }
+
+  // --- LoRA Management ---
+  function renderLoras() {
+    const t = T();
+    const box = $("loraContainer");
+    const badge = $("loraCountBadge");
+    box.innerHTML = "";
+    const activeCount = state.loras.filter((l) => l.enabled).length;
+    badge.textContent = state.loras.length ? t.loraCountBadge(activeCount, state.loras.length) : t.loraNoneBadge;
+
+    if (!state.loras.length) {
+      box.innerHTML = `<div class="hint">${t.loraEmptyHtml}</div>`;
+      return;
+    }
+
+    state.loras.forEach((lora) => {
+      const item = document.createElement("div");
+      item.className = "lora-item" + (lora.enabled ? " enabled" : "");
+
+      const top = document.createElement("div");
+      top.className = "row";
+      const lbl = document.createElement("label");
+      lbl.className = "check-row";
+      lbl.style.minWidth = "0";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = lora.enabled;
+      cb.onchange = () => { lora.enabled = cb.checked; renderLoras(); };
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = lora.name;
+      nameSpan.style.overflow = "hidden";
+      nameSpan.style.textOverflow = "ellipsis";
+      nameSpan.style.whiteSpace = "nowrap";
+      lbl.appendChild(cb);
+      lbl.appendChild(nameSpan);
+
+      const meta = document.createElement("span");
+      meta.className = "lora-badge";
+      meta.textContent = [lora.format, lora.rank ? `r${lora.rank}` : ""].filter(Boolean).join(" · ") || "LoRA";
+      top.appendChild(lbl);
+      top.appendChild(meta);
+      item.appendChild(top);
+
+      if (lora.enabled) {
+        const sr = document.createElement("div");
+        sr.className = "row";
+        sr.style.gap = "8px";
+        const range = document.createElement("input");
+        range.type = "range";
+        range.min = "-2"; range.max = "2"; range.step = "0.05";
+        range.value = String(lora.scale);
+        range.style.flex = "1";
+        range.style.accentColor = "var(--accent)";
+        const val = document.createElement("span");
+        val.className = "hint";
+        val.style.minWidth = "34px";
+        val.style.textAlign = "right";
+        val.textContent = Number(lora.scale).toFixed(2);
+        range.oninput = () => {
+          lora.scale = parseFloat(range.value);
+          val.textContent = lora.scale.toFixed(2);
+        };
+        sr.appendChild(range);
+        sr.appendChild(val);
+        item.appendChild(sr);
+      }
+
+      box.appendChild(item);
+    });
+  }
+
+  async function fetchLoras() {
+    const url = $("gufoUrl").value.trim();
+    try {
+      const res = await fetch("/api/loras", { headers: { "X-Gufo-Url": url } });
+      if (!res.ok) throw new Error();
+      const list = await res.json();
+      if (!Array.isArray(list)) return;
+      const prevMap = new Map(state.loras.map((l) => [l.name, l]));
+      state.loras = list.map((item) => {
+        const prev = prevMap.get(item.name);
+        const defScale = typeof item.default_scale === "number" ? item.default_scale : null;
+        return {
+          name: item.name,
+          format: item.metadata?.format || "",
+          rank: item.metadata?.rank || "",
+          default_scale: defScale,
+          enabled: prev ? prev.enabled : (defScale !== null),
+          scale: prev ? prev.scale : (defScale !== null ? defScale : 0.8),
+        };
+      });
+      renderLoras();
+    } catch {
+      state.loras = [];
+      renderLoras();
+    }
+  }
+
+  function selectedLorasPayload() {
+    if (!state.loras.length) return null;
+    return state.loras
+      .filter((l) => l.enabled)
+      .map((l) => ({ name: l.name, scale: Number(l.scale.toFixed(3)) }));
+  }
+
+  // --- Generate view showcase ---
+  function renderGeneratePreview() {
+    if (state.view !== "generate") return;
+    if (state.activeHistIdx < 0) {
+      $("genPlaceholder").classList.remove("hidden");
+      $("genPreviewWrap").classList.remove("visible");
+      return;
+    }
+    const entry = state.history[state.activeHistIdx];
+    $("genPlaceholder").classList.add("hidden");
+    $("genPreviewImg").src = entry.rawUrl;
+    const parts = [];
+    if (entry.size) parts.push(entry.size);
+    if (entry.seed != null) parts.push(`Seed ${entry.seed}`);
+    if (entry.elapsed) parts.push(`${entry.elapsed.toFixed(1)} s`);
+    if (entry.lorasUsed?.length) parts.push("LoRA: " + entry.lorasUsed.map((l) => `${l.name}:${l.scale}`).join(", "));
+    $("genMetaText").textContent = parts.join(" · ");
+    $("genPreviewWrap").classList.add("visible");
+  }
+
+  // --- Canvas & Outpaint helpers ---
+  function maskHasPaint() {
+    if (!state.hasImage) return false;
+    const data = maskCtx.getImageData(0, 0, state.imgW, state.imgH).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 10) return true;
+    return false;
+  }
+
+  function applyTransform() {
+    $("canvasBox").style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    $("zoomFitBtn").textContent = Math.abs(state.zoom - 1) < 0.02 && state.panX === 0 && state.panY === 0
+      ? "Fit"
+      : Math.round(state.zoom * 100) + "%";
+  }
+  function resetView() { state.zoom = 1; state.panX = 0; state.panY = 0; applyTransform(); }
+
+  function updateOutpaintFrameOverlay() {
+    const frame = $("outpaintFrame");
+    if (!state.hasImage || !hasOutpaintPad() || state.showingResult) {
+      frame.classList.remove("visible");
+      return;
+    }
+    frame.style.left = (state.pad.l / state.imgW * 100) + "%";
+    frame.style.top = (state.pad.t / state.imgH * 100) + "%";
+    frame.style.width = (state.srcW / state.imgW * 100) + "%";
+    frame.style.height = (state.srcH / state.imgH * 100) + "%";
+    frame.classList.add("visible");
+  }
+
+  function updateCanvasLayout() {
+    if (!state.hasImage || state.view !== "edit") return;
+    const wrap = $("editStage");
+    const pad = 36;
+    const availW = Math.max(200, wrap.clientWidth - pad);
+    const availH = Math.max(200, wrap.clientHeight - pad);
+    const scale = Math.min(availW / state.imgW, availH / state.imgH, 1.5);
+    const box = $("canvasBox");
+    box.style.width = Math.round(state.imgW * scale) + "px";
+    box.style.height = Math.round(state.imgH * scale) + "px";
+    applyTransform();
+    updateOutpaintFrameOverlay();
+  }
+
+  function redrawOverlay() {
+    overlayCtx.clearRect(0, 0, state.imgW, state.imgH);
+    if (!state.hasImage || !state.showMask || state.showingResult) return;
+    overlayCtx.save();
+    overlayCtx.drawImage(maskCanvas, 0, 0);
+    overlayCtx.globalCompositeOperation = "source-in";
+    overlayCtx.fillStyle = "rgba(255, 68, 92, 0.48)";
+    overlayCtx.fillRect(0, 0, state.imgW, state.imgH);
+    overlayCtx.restore();
+    updateOutpaintFrameOverlay();
+  }
+
+  function pushUndo() {
+    if (!state.hasImage) return;
+    state.undoStack.push(maskCtx.getImageData(0, 0, state.imgW, state.imgH));
+    if (state.undoStack.length > 30) state.undoStack.shift();
+    state.redoStack.length = 0;
+    updateToolbarButtons();
+  }
+
+  function updateToolbarButtons() {
+    const t = T();
+    const has = state.hasImage;
+    $("undoBtn").disabled = state.undoStack.length === 0;
+    $("redoBtn").disabled = state.redoStack.length === 0;
+    $("invertMaskBtn").disabled = !has;
+    $("clearMaskBtn").disabled = !has;
+    $("toggleMaskBtn").disabled = !has;
+    $("previewMaskBtn").disabled = !has;
+    $("zoomOutBtn").disabled = !has;
+    $("zoomFitBtn").disabled = !has;
+    $("zoomInBtn").disabled = !has;
+    const hasRes = state.activeHistIdx >= 0;
+    $("compareBtn").disabled = !(has && hasRes);
+    $("viewModeBtn").disabled = !(has && hasRes);
+    $("useAsBaseBtn").disabled = !hasRes;
+    $("downloadBtn").disabled = !hasRes;
+    $("compareBtn").classList.toggle("active", state.compareMode);
+    $("viewModeBtn").textContent = state.showingResult ? t.viewOriginal : t.viewResult;
+
+    if (state.view === "generate") $("runBtn").textContent = t.btnRunGen;
+    else if (state.mode === "outpaint" && hasOutpaintPad()) $("runBtn").textContent = t.btnRunOutpaint;
+    else $("runBtn").textContent = t.btnRunEdit;
+  }
+
+  function computeBorderAvgColor(img) {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0, 64, 64);
+    const d = ctx.getImageData(0, 0, 64, 64).data;
+    let r = 0, g = 0, b = 0, cnt = 0;
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        if (x === 0 || x === 63 || y === 0 || y === 63) {
+          const i = (y * 64 + x) * 4;
+          r += d[i]; g += d[i + 1]; b += d[i + 2]; cnt++;
+        }
+      }
+    }
+    return `rgb(${Math.round(r / cnt)}, ${Math.round(g / cnt)}, ${Math.round(b / cnt)})`;
+  }
+
+  function rebuildWorkingCanvasFromSource() {
+    if (!state.sourceImg) return;
+    const { l, r, t, b } = state.pad;
+    const W = state.srcW + l + r;
+    const H = state.srcH + t + b;
+    state.imgW = W; state.imgH = H;
+    state.hasImage = true;
+    state.undoStack = []; state.redoStack = [];
+    state.showingResult = false; state.compareMode = false;
+
+    for (const c of [baseCanvas, overlayCanvas, resultCanvas, maskCanvas]) { c.width = W; c.height = H; }
+
+    const fillMode = $("outpaintFill").value;
+    baseCtx.clearRect(0, 0, W, H);
+
+    if (hasOutpaintPad()) {
+      if (fillMode === "white") {
+        baseCtx.fillStyle = "#ffffff";
+        baseCtx.fillRect(0, 0, W, H);
+      } else if (fillMode === "gray") {
+        baseCtx.fillStyle = "#808080";
+        baseCtx.fillRect(0, 0, W, H);
+      } else if (fillMode === "black") {
+        baseCtx.fillStyle = "#000000";
+        baseCtx.fillRect(0, 0, W, H);
+      } else {
+        const bg = document.createElement("canvas");
+        bg.width = W; bg.height = H;
+        const bctx = bg.getContext("2d");
+        const src = state.sourceImg;
+        bctx.fillStyle = computeBorderAvgColor(src);
+        bctx.fillRect(0, 0, W, H);
+        const strip = Math.max(4, Math.min(32, Math.round(Math.min(state.srcW, state.srcH) * 0.05)));
+        if (l > 0) bctx.drawImage(src, 0, 0, strip, state.srcH, 0, t, l, state.srcH);
+        if (r > 0) bctx.drawImage(src, state.srcW - strip, 0, strip, state.srcH, l + state.srcW, t, r, state.srcH);
+        if (t > 0) bctx.drawImage(src, 0, 0, state.srcW, strip, l, 0, state.srcW, t);
+        if (b > 0) bctx.drawImage(src, 0, state.srcH - strip, state.srcW, strip, l, t + state.srcH, state.srcW, b);
+        if (l > 0 && t > 0) bctx.drawImage(src, 0, 0, strip, strip, 0, 0, l, t);
+        if (r > 0 && t > 0) bctx.drawImage(src, state.srcW - strip, 0, strip, strip, l + state.srcW, 0, r, t);
+        if (l > 0 && b > 0) bctx.drawImage(src, 0, state.srcH - strip, strip, strip, 0, t + state.srcH, l, b);
+        if (r > 0 && b > 0) bctx.drawImage(src, state.srcW - strip, state.srcH - strip, strip, strip, l + state.srcW, t + state.srcH, r, b);
+        baseCtx.save();
+        baseCtx.filter = `blur(${Math.max(18, Math.round(Math.max(W, H) * 0.025))}px)`;
+        baseCtx.drawImage(bg, 0, 0);
+        baseCtx.filter = "none";
+        baseCtx.restore();
+      }
+    }
+
+    baseCtx.drawImage(state.sourceImg, l, t, state.srcW, state.srcH);
+
+    maskCtx.clearRect(0, 0, W, H);
+    if (hasOutpaintPad()) {
+      const ov = parseInt($("overlapRange").value, 10) || 0;
+      maskCtx.fillStyle = "#ffffff";
+      maskCtx.fillRect(0, 0, W, H);
+      const keepL = l > 0 ? l + ov : 0;
+      const keepT = t > 0 ? t + ov : 0;
+      const keepR = W - (r > 0 ? r + ov : 0);
+      const keepB = H - (b > 0 ? b + ov : 0);
+      if (keepR > keepL && keepB > keepT) maskCtx.clearRect(keepL, keepT, keepR - keepL, keepB - keepT);
+    }
+    updateOutpaintInfoText();
+
+    resultCanvas.classList.remove("visible");
+    $("splitHandle").classList.remove("visible");
+    $("viewBadge").classList.remove("visible");
+    $("dropzone").style.display = "none";
+    $("canvasBox").classList.add("visible");
+    resetView();
+    updateCanvasLayout();
+    redrawOverlay();
+    updateSizeHint();
+    updateToolbarButtons();
+  }
+
+  function loadImageObj(img, switchToEdit = false) {
+    state.sourceImg = img;
+    state.srcW = img.naturalWidth || img.width;
+    state.srcH = img.naturalHeight || img.height;
+    state.pad = { l: 0, r: 0, t: 0, b: 0 };
+    $("padL").value = 0; $("padR").value = 0; $("padT").value = 0; $("padB").value = 0;
+    if (switchToEdit) setView("edit");
+    rebuildWorkingCanvasFromSource();
+    showError("");
+  }
+
+  function loadFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => loadImageObj(img, true);
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function applyAspectOutpaint(code) {
+    if (!state.sourceImg) { showError(T().errLoadFirst); return; }
+    const sw = state.srcW, sh = state.srcH;
+    let l = 0, r = 0, t = 0, b = 0;
+    if (code === "zoomout") {
+      const px = Math.max(64, Math.round(sw * 0.25 / 32) * 32);
+      const py = Math.max(64, Math.round(sh * 0.25 / 32) * 32);
+      l = px; r = px; t = py; b = py;
+    } else if (code === "wide") {
+      const px = Math.max(64, Math.round(sw * 0.5 / 32) * 32);
+      l = px; r = px;
+    } else {
+      const [aw, ah] = code.split(":").map(Number);
+      const targetRatio = aw / ah;
+      if (targetRatio > sw / sh) {
+        const targetW = Math.round((sh * targetRatio) / 32) * 32;
+        const extra = Math.max(64, targetW - sw);
+        l = Math.floor(extra / 2); r = extra - l;
+      } else {
+        const targetH = Math.round((sw / targetRatio) / 32) * 32;
+        const extra = Math.max(64, targetH - sh);
+        t = Math.floor(extra / 2); b = extra - t;
+      }
+    }
+    state.pad = { l, r, t, b };
+    $("padL").value = l; $("padR").value = r; $("padT").value = t; $("padB").value = b;
+    rebuildWorkingCanvasFromSource();
+  }
+
+  // --- Brush painting & Zoom/Pan ---
+  function clientToImagePt(e) {
+    const rect = baseCanvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * state.imgW,
+      y: ((e.clientY - rect.top) / rect.height) * state.imgH,
+    };
+  }
+
+  function paintSegment(a, b) {
+    maskCtx.save();
+    maskCtx.lineCap = "round"; maskCtx.lineJoin = "round";
+    maskCtx.lineWidth = state.brushSize;
+    if (state.tool === "eraser") {
+      maskCtx.globalCompositeOperation = "destination-out";
+      maskCtx.strokeStyle = "rgba(0,0,0,1)";
+      maskCtx.fillStyle = "rgba(0,0,0,1)";
+    } else {
+      maskCtx.globalCompositeOperation = "source-over";
+      maskCtx.strokeStyle = "#ffffff";
+      maskCtx.fillStyle = "#ffffff";
+    }
+    maskCtx.beginPath(); maskCtx.moveTo(a.x, a.y); maskCtx.lineTo(b.x, b.y); maskCtx.stroke();
+    maskCtx.beginPath(); maskCtx.arc(b.x, b.y, state.brushSize / 2, 0, Math.PI * 2); maskCtx.fill();
+    maskCtx.restore();
+    redrawOverlay();
+  }
+
+  const canvasBox = $("canvasBox");
+  const editStage = $("editStage");
+  const brushCursor = $("brushCursor");
+
+  function updateCursor(e) {
+    if (state.view !== "edit" || !state.hasImage || state.showingResult || state.draggingSplit || state.spaceDown || state.panning) {
+      brushCursor.style.display = "none";
+      return;
+    }
+    const rect = baseCanvas.getBoundingClientRect();
+    const d = Math.max(6, state.brushSize * (rect.width / state.imgW));
+    brushCursor.style.width = d + "px"; brushCursor.style.height = d + "px";
+    brushCursor.style.left = e.clientX + "px"; brushCursor.style.top = e.clientY + "px";
+    brushCursor.classList.toggle("eraser", state.tool === "eraser");
+    brushCursor.style.display = "block";
+  }
+
+  editStage.addEventListener("pointerdown", (e) => {
+    if (!state.hasImage) return;
+    if (e.button === 1 || (state.spaceDown && e.button === 0)) {
+      e.preventDefault();
+      state.panning = true;
+      editStage.classList.add("dragging");
+      state.panStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+      editStage.setPointerCapture(e.pointerId);
+      brushCursor.style.display = "none";
+    }
+  });
+  editStage.addEventListener("pointermove", (e) => {
+    if (!state.panning) return;
+    state.panX = e.clientX - state.panStart.x;
+    state.panY = e.clientY - state.panStart.y;
+    applyTransform();
+  });
+  editStage.addEventListener("pointerup", () => { state.panning = false; editStage.classList.remove("dragging"); });
+
+  canvasBox.addEventListener("pointerdown", (e) => {
+    if (e.target === $("splitHandle") || state.spaceDown || e.button !== 0) return;
+    if (!state.hasImage || state.showingResult) return;
+    pushUndo();
+    state.drawing = true;
+    canvasBox.setPointerCapture(e.pointerId);
+    const pt = clientToImagePt(e);
+    state.lastPt = pt;
+    paintSegment(pt, pt);
+  });
+  canvasBox.addEventListener("pointermove", (e) => {
+    updateCursor(e);
+    if (!state.drawing) return;
+    const pt = clientToImagePt(e);
+    paintSegment(state.lastPt || pt, pt);
+    state.lastPt = pt;
+  });
+  function stopDraw() { state.drawing = false; state.lastPt = null; }
+  canvasBox.addEventListener("pointerup", stopDraw);
+  canvasBox.addEventListener("pointercancel", stopDraw);
+  canvasBox.addEventListener("pointerleave", () => { brushCursor.style.display = "none"; });
+
+  $("splitHandle").addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    state.draggingSplit = true;
+    $("splitHandle").setPointerCapture(e.pointerId);
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!state.draggingSplit) return;
+    const rect = canvasBox.getBoundingClientRect();
+    state.splitPos = Math.min(0.98, Math.max(0.02, (e.clientX - rect.left) / rect.width));
+    renderActiveResult();
+  });
+  window.addEventListener("pointerup", () => { state.draggingSplit = false; });
+
+  // --- Edge-clamped Pixel-Lock + optional Color-Match ---
+  function drawEdgeClamped(ctx, src, w, h, pad) {
+    ctx.drawImage(src, 0, 0, w, h, pad, pad, w, h);
+    ctx.drawImage(src, 0, 0, 1, h, 0, pad, pad, h);
+    ctx.drawImage(src, w - 1, 0, 1, h, pad + w, pad, pad, h);
+    ctx.drawImage(src, 0, 0, w, 1, pad, 0, w, pad);
+    ctx.drawImage(src, 0, h - 1, w, 1, pad, pad + h, w, pad);
+    ctx.drawImage(src, 0, 0, 1, 1, 0, 0, pad, pad);
+    ctx.drawImage(src, w - 1, 0, 1, 1, pad + w, 0, pad, pad);
+    ctx.drawImage(src, 0, h - 1, 1, 1, 0, pad + h, pad, pad);
+    ctx.drawImage(src, w - 1, h - 1, 1, 1, pad + w, pad + h, pad, pad);
+  }
+
+  function buildFeatheredMask(w, h, srcMaskCanvas, expandPx, featherPx) {
+    const scaled = document.createElement("canvas");
+    scaled.width = w; scaled.height = h;
+    scaled.getContext("2d").drawImage(srcMaskCanvas, 0, 0, w, h);
+
+    const pad = Math.max(8, (expandPx + featherPx) * 2 + 8);
+    const pw = w + pad * 2, ph = h + pad * 2;
+    const work = document.createElement("canvas");
+    work.width = pw; work.height = ph;
+    const wctx = work.getContext("2d");
+
+    const raw = document.createElement("canvas");
+    raw.width = pw; raw.height = ph;
+    drawEdgeClamped(raw.getContext("2d"), scaled, w, h, pad);
+
+    if (expandPx > 0) {
+      const d = document.createElement("canvas");
+      d.width = pw; d.height = ph;
+      const dctx = d.getContext("2d");
+      dctx.filter = `blur(${expandPx}px)`;
+      dctx.drawImage(raw, 0, 0);
+      dctx.filter = "none";
+      const imgData = dctx.getImageData(0, 0, pw, ph);
+      const px = imgData.data;
+      for (let i = 0; i < px.length; i += 4) {
+        const a = px[i + 3];
+        const boosted = a > 24 ? Math.min(255, Math.round((a - 24) * 5)) : 0;
+        px[i] = 255; px[i + 1] = 255; px[i + 2] = 255; px[i + 3] = boosted;
+      }
+      dctx.putImageData(imgData, 0, 0);
+      wctx.filter = featherPx > 0 ? `blur(${featherPx}px)` : "none";
+      wctx.drawImage(d, 0, 0);
+    } else {
+      wctx.filter = featherPx > 0 ? `blur(${featherPx}px)` : "none";
+      wctx.drawImage(raw, 0, 0);
+    }
+    wctx.filter = "none";
+
+    const out = document.createElement("canvas");
+    out.width = w; out.height = h;
+    out.getContext("2d").drawImage(work, pad, pad, w, h, 0, 0, w, h);
+    return out;
+  }
+
+  function applySeamColorMatch(fgCanvas, origCanvas, alphaMaskCanvas, strength) {
+    if (strength <= 0) return;
+    const w = fgCanvas.width, h = fgCanvas.height;
+    const fctx = fgCanvas.getContext("2d");
+    const fgData = fctx.getImageData(0, 0, w, h);
+    const origData = origCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+    const maskData = alphaMaskCanvas.getContext("2d").getImageData(0, 0, w, h).data;
+    const fg = fgData.data;
+
+    let sR = 0, sG = 0, sB = 0, oR = 0, oG = 0, oB = 0, cnt = 0;
+    let sR2 = 0, sG2 = 0, sB2 = 0, oR2 = 0, oG2 = 0, oB2 = 0;
+    for (let i = 0; i < fg.length; i += 8) {
+      const a = maskData[i + 3];
+      if (a >= 10 && a <= 150) {
+        const fr = fg[i], fgg = fg[i + 1], fb = fg[i + 2];
+        const or = origData[i], og = origData[i + 1], ob = origData[i + 2];
+        sR += fr; sG += fgg; sB += fb; oR += or; oG += og; oB += ob;
+        sR2 += fr * fr; sG2 += fgg * fgg; sB2 += fb * fb;
+        oR2 += or * or; oG2 += og * og; oB2 += ob * ob;
+        cnt++;
+      }
+    }
+    if (cnt < 64) return;
+    const mFR = sR / cnt, mFG = sG / cnt, mFB = sB / cnt;
+    const mOR = oR / cnt, mOG = oG / cnt, mOB = oB / cnt;
+    const sdFR = Math.sqrt(Math.max(1, sR2 / cnt - mFR * mFR));
+    const sdFG = Math.sqrt(Math.max(1, sG2 / cnt - mFG * mFG));
+    const sdFB = Math.sqrt(Math.max(1, sB2 / cnt - mFB * mFB));
+    const sdOR = Math.sqrt(Math.max(1, oR2 / cnt - mOR * mOR));
+    const sdOG = Math.sqrt(Math.max(1, oG2 / cnt - mOG * mOG));
+    const sdOB = Math.sqrt(Math.max(1, oB2 / cnt - mOB * mOB));
+
+    const clampGain = (g) => Math.min(1.18, Math.max(0.84, g));
+    const gR = 1 + (clampGain(sdOR / sdFR) - 1) * strength;
+    const gG = 1 + (clampGain(sdOG / sdFG) - 1) * strength;
+    const gB = 1 + (clampGain(sdOB / sdFB) - 1) * strength;
+    const dR = (mOR - mFR) * strength;
+    const dG = (mOG - mFG) * strength;
+    const dB = (mOB - mFB) * strength;
+
+    for (let i = 0; i < fg.length; i += 4) {
+      if (maskData[i + 3] === 0) continue;
+      fg[i]     = Math.min(255, Math.max(0, Math.round(mFR + dR + (fg[i]     - mFR) * gR)));
+      fg[i + 1] = Math.min(255, Math.max(0, Math.round(mFG + dG + (fg[i + 1] - mFG) * gG)));
+      fg[i + 2] = Math.min(255, Math.max(0, Math.round(mFB + dB + (fg[i + 2] - mFB) * gB)));
+    }
+    fctx.putImageData(fgData, 0, 0);
+  }
+
+  function computeComposite(entry) {
+    const raw = entry.rawImg;
+    const rw = raw.naturalWidth || raw.width;
+    const rh = raw.naturalHeight || raw.height;
+    compCanvas.width = rw; compCanvas.height = rh;
+    compCtx.clearRect(0, 0, rw, rh);
+
+    const useLock = $("pixelLockCheck").checked && entry.baseSnapshot && entry.maskSnapshot && entry.hadMask;
+    if (!useLock) {
+      compCtx.drawImage(raw, 0, 0, rw, rh);
+      return;
+    }
+
+    const featherPx = parseInt($("featherRange").value, 10) || 0;
+    const expandPx = parseInt($("expandRange").value, 10) || 0;
+
+    const origScaled = document.createElement("canvas");
+    origScaled.width = rw; origScaled.height = rh;
+    origScaled.getContext("2d").drawImage(entry.baseSnapshot, 0, 0, rw, rh);
+    compCtx.drawImage(origScaled, 0, 0);
+
+    const fg = document.createElement("canvas");
+    fg.width = rw; fg.height = rh;
+    const fctx = fg.getContext("2d");
+    fctx.drawImage(raw, 0, 0, rw, rh);
+
+    const alphaMask = buildFeatheredMask(rw, rh, entry.maskSnapshot, expandPx, featherPx);
+    if ($("colorMatchCheck").checked) {
+      applySeamColorMatch(fg, origScaled, alphaMask, (parseInt($("colorMatchRange").value, 10) || 0) / 100);
+    }
+    fctx.globalCompositeOperation = "destination-in";
+    fctx.drawImage(alphaMask, 0, 0);
+    compCtx.drawImage(fg, 0, 0);
+  }
+
+  function renderActiveResult() {
+    if (state.view === "generate") { renderGeneratePreview(); return; }
+    const t = T();
+    const badge = $("viewBadge");
+    const split = $("splitHandle");
+    if (state.activeHistIdx < 0 || !state.showingResult || !state.hasImage) {
+      resultCanvas.classList.remove("visible");
+      split.classList.remove("visible");
+      badge.classList.remove("visible");
+      redrawOverlay();
+      return;
+    }
+
+    const entry = state.history[state.activeHistIdx];
+    if (!entry.rawImg) return;
+    computeComposite(entry);
+
+    resultCanvas.width = state.imgW; resultCanvas.height = state.imgH;
+    resultCtx.clearRect(0, 0, state.imgW, state.imgH);
+
+    const lockActive = $("pixelLockCheck").checked && entry.hadMask && entry.baseSnapshot;
+    const cmActive = lockActive && $("colorMatchCheck").checked;
+    const suffix = lockActive ? (cmActive ? t.badgeLockCm : t.badgeLock) : t.badgeRaw;
+
+    if (state.compareMode) {
+      const cutX = Math.round(state.imgW * state.splitPos);
+      resultCtx.save();
+      resultCtx.beginPath(); resultCtx.rect(cutX, 0, state.imgW - cutX, state.imgH); resultCtx.clip();
+      resultCtx.drawImage(compCanvas, 0, 0, state.imgW, state.imgH);
+      resultCtx.restore();
+      split.style.left = (state.splitPos * 100) + "%";
+      split.classList.add("visible");
+      badge.textContent = t.badgeCompare + suffix;
+    } else {
+      resultCtx.drawImage(compCanvas, 0, 0, state.imgW, state.imgH);
+      split.classList.remove("visible");
+      badge.textContent = t.badgeResult + suffix + (entry.seed != null ? ` · Seed ${entry.seed}` : "");
+    }
+    badge.classList.add("visible");
+    resultCanvas.classList.add("visible");
+    overlayCtx.clearRect(0, 0, state.imgW, state.imgH);
+    $("outpaintFrame").classList.remove("visible");
+  }
+
+  function renderHistory() {
+    const strip = $("historyStrip");
+    strip.innerHTML = "";
+    if (!state.history.length) {
+      const span = document.createElement("span");
+      span.className = "hint";
+      span.textContent = T().historyEmpty;
+      strip.appendChild(span);
+      return;
+    }
+    state.history.forEach((item, idx) => {
+      const div = document.createElement("div");
+      div.className = "hist-thumb" + (idx === state.activeHistIdx ? " active" : "") + (item.fromDisk ? " disk" : "");
+      div.title = `${item.mode || "gen"} · ${item.size || ""} · ${item.elapsed ? item.elapsed.toFixed(1) + "s · " : ""}${item.prompt || ""}`;
+      const img = document.createElement("img");
+      img.src = item.rawUrl;
+      div.appendChild(img);
+      const tag = document.createElement("div");
+      tag.className = "hist-tag";
+      tag.textContent = item.mode === "generate" ? "GEN" : (item.mode === "outpaint" ? "OUT" : (item.fromDisk ? "DISK" : `#${idx + 1}`));
+      div.appendChild(tag);
+      div.onclick = async () => {
+        if (!item.rawImg) {
+          item.rawImg = await new Promise((resolve, reject) => {
+            const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = item.rawUrl;
+          });
+        }
+        state.activeHistIdx = idx;
+        state.showingResult = true;
+        renderHistory();
+        if (state.view === "generate") renderGeneratePreview();
+        else if (!state.hasImage) loadImageObj(item.rawImg);
+        else renderActiveResult();
+        updateToolbarButtons();
+      };
+      strip.appendChild(div);
+    });
+  }
+
+  // --- Export & persistence ---
+  function canvasToPngBlob(canvas) { return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png")); }
+  function buildWhiteOnBlackMaskCanvas() {
+    const c = document.createElement("canvas");
+    c.width = state.imgW; c.height = state.imgH;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(maskCanvas, 0, 0);
+    return c;
+  }
+  function buildAnnotatedCanvas() {
+    const c = document.createElement("canvas");
+    c.width = state.imgW; c.height = state.imgH;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(baseCanvas, 0, 0);
+    const m = document.createElement("canvas");
+    m.width = state.imgW; m.height = state.imgH;
+    const mctx = m.getContext("2d");
+    mctx.drawImage(maskCanvas, 0, 0);
+    mctx.globalCompositeOperation = "source-in";
+    mctx.fillStyle = "rgba(255, 30, 50, 0.55)";
+    mctx.fillRect(0, 0, m.width, m.height);
+    ctx.drawImage(m, 0, 0);
+    return c;
+  }
+  function cloneCanvas(src) {
+    const c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    c.getContext("2d").drawImage(src, 0, 0);
+    return c;
+  }
+
+  async function saveEntryToDisk(entry) {
+    if (!$("autoSaveCheck").checked) return;
+    try {
+      computeComposite(entry);
+      await fetch("/api/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          b64_png: compCanvas.toDataURL("image/png"),
+          prompt: entry.prompt,
+          mode: entry.mode,
+          size: entry.size,
+          seed: entry.seed,
+          elapsed: entry.elapsed,
+        }),
+      });
+    } catch {}
+  }
+
+  async function loadSavedGallery() {
+    try {
+      const res = await fetch("/api/gallery");
+      if (!res.ok) return;
+      const data = await res.json();
+      for (const it of (data.items || []).reverse()) {
+        state.history.push({
+          rawImg: null, rawUrl: it.url, prompt: it.prompt || "", mode: it.mode || "edit",
+          elapsed: it.elapsed || 0, seed: it.seed, size: it.size || "",
+          hadMask: false, baseSnapshot: null, maskSnapshot: null, fromDisk: true,
+        });
+      }
+      renderHistory();
+    } catch {}
+  }
+
+  // --- Gufo connection ---
+  async function checkConnection() {
+    const url = $("gufoUrl").value.trim();
+    localStorage.setItem("gufo_image_url", url);
+    state.connState = "checking";
+    state.connModel = "";
+    renderConnStatus();
+
+    try {
+      const res = await fetch("/api/models", { headers: { "X-Gufo-Url": url } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const models = (data.data || []).map((m) => m.id).filter(Boolean);
+      const sel = $("modelSelect");
+      const prev = sel.value;
+      sel.innerHTML = `<option value="">${T().modelAuto}</option>`;
+      for (const id of models) {
+        const opt = document.createElement("option");
+        opt.value = id; opt.textContent = id;
+        sel.appendChild(opt);
+      }
+      if (models.includes(prev)) sel.value = prev;
+      else if (models.length === 1) sel.value = models[0];
+      state.connState = "ok";
+      state.connModel = models[0] || "";
+      renderConnStatus();
+      fetchLoras();
+    } catch {
+      state.connState = "err";
+      state.connModel = "";
+      renderConnStatus();
+      renderLoras();
+    }
+  }
+
+  // --- Run Generation or Edit ---
+  async function runGeneration() {
+    const t = T();
+    const isGenView = state.view === "generate";
+    const rawPrompt = (isGenView ? $("genPromptInput").value : $("promptInput").value).trim();
+    const isOutpaint = !isGenView && state.mode === "outpaint";
+
+    if (isGenView && !rawPrompt) { showError(t.errNoPrompt); return; }
+    if (!isGenView && !state.hasImage) { showError(t.errNoImage); return; }
+    if (!isGenView && !rawPrompt && !isOutpaint) { showError(t.errNoEditPrompt); return; }
+    if (isOutpaint && !hasOutpaintPad() && !maskHasPaint()) { showError(t.errNoOutpaintPad); return; }
+
+    showError("");
+    const gufoUrl = $("gufoUrl").value.trim();
+    const { w, h } = resolveOutputSize();
+    const sizeStr = `${w}x${h}`;
+    const model = $("modelSelect").value;
+    const stepsVal = $("stepsInput").value.trim();
+    const guidanceVal = $("guidanceInput").value.trim();
+    const seedVal = $("seedInput").value.trim();
+    const negVal = (isGenView ? $("genNegPromptInput").value : $("negPromptInput").value).trim();
+    const bgVal = $("bgSelect").value;
+    const usedSeed = seedVal ? parseInt(seedVal, 10) : Math.floor(Math.random() * 2147483647);
+    state.lastSeed = usedSeed;
+    const lorasPayload = selectedLorasPayload();
+
+    const hadMask = !isGenView && state.mode !== "full_edit" && maskHasPaint();
+    let finalPrompt = rawPrompt;
+    if (hadMask && $("autoPrefixCheck").checked) {
+      const pfx = $("prefixInput").value;
+      if (pfx && !rawPrompt.toLowerCase().includes("image 2")) {
+        finalPrompt = rawPrompt ? (pfx + rawPrompt) : pfx.trim();
+      }
+    }
+    if (!finalPrompt && isOutpaint) finalPrompt = getOutpaintPrefix().trim();
+
+    const baseSnap = !isGenView ? cloneCanvas(baseCanvas) : null;
+    const maskSnap = hadMask ? cloneCanvas(maskCanvas) : null;
+
+    state.abortCtrl = new AbortController();
+    $("runBtn").disabled = true;
+    $("cancelBtn").style.display = "inline-flex";
+    const t0 = performance.now();
+    const label = isGenView ? t.lblRunningGen : (isOutpaint ? t.lblRunningOutpaint : (hadMask ? t.lblRunningBrush : t.lblRunningEdit));
+    const loraNote = lorasPayload?.length ? `, ${lorasPayload.length} LoRA` : "";
+    const timer = setInterval(() => {
+      const s = ((performance.now() - t0) / 1000).toFixed(1);
+      showInfo(T().running(label, sizeStr, state.nVariants, loraNote, usedSeed, s));
+    }, 200);
+
+    try {
+      let res;
+      if (isGenView) {
+        const payload = {
+          prompt: finalPrompt, size: sizeStr, response_format: "b64_json",
+          background: bgVal, n: state.nVariants, seed: usedSeed,
+        };
+        if (model) payload.model = model;
+        if (stepsVal) payload.steps = parseInt(stepsVal, 10);
+        if (guidanceVal) payload.guidance_scale = parseFloat(guidanceVal);
+        if (negVal) payload.negative_prompt = negVal;
+        if (lorasPayload !== null) payload.loras = lorasPayload;
+
+        res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Gufo-Url": gufoUrl },
+          body: JSON.stringify(payload),
+          signal: state.abortCtrl.signal,
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("prompt", finalPrompt);
+        fd.append("size", sizeStr);
+        fd.append("response_format", "b64_json");
+        fd.append("background", bgVal);
+        fd.append("n", String(state.nVariants));
+        fd.append("seed", String(usedSeed));
+        if (model) fd.append("model", model);
+        if (stepsVal) fd.append("steps", stepsVal);
+        if (guidanceVal) fd.append("guidance_scale", guidanceVal);
+        if (negVal) fd.append("negative_prompt", negVal);
+        if (lorasPayload !== null) fd.append("loras", JSON.stringify(lorasPayload));
+
+        const graySingleRef = isOutpaint && $("outpaintFill").value === "gray";
+        if (hadMask && !graySingleRef && (state.mode === "orig_plus_mask" || state.mode === "outpaint")) {
+          fd.append("image[]", await canvasToPngBlob(baseCanvas), "original.png");
+          fd.append("image[]", await canvasToPngBlob(buildWhiteOnBlackMaskCanvas()), "mask.png");
+        } else if (hadMask && state.mode === "annotated") {
+          fd.append("image[]", await canvasToPngBlob(buildAnnotatedCanvas()), "annotated.png");
+        } else {
+          fd.append("image[]", await canvasToPngBlob(baseCanvas), "original.png");
+        }
+
+        for (let i = 0; i < state.extraRefs.length; i++) {
+          fd.append("image[]", state.extraRefs[i].blob, state.extraRefs[i].name || `ref_${i + 1}.png`);
+        }
+
+        res = await fetch("/api/edit", {
+          method: "POST",
+          headers: { "X-Gufo-Url": gufoUrl },
+          body: fd,
+          signal: state.abortCtrl.signal,
+        });
+      }
+
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`); }
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${data?.error?.message || data?.detail || text.slice(0, 300)}`);
+
+      const items = data?.data || [];
+      if (!items.length || !items[0].b64_json) throw new Error(T().errNoData);
+
+      const elapsed = (performance.now() - t0) / 1000;
+      const firstNewIdx = state.history.length;
+      for (let i = 0; i < items.length; i++) {
+        const dataUrl = "data:image/png;base64," + items[i].b64_json;
+        const outImg = await new Promise((resolve, reject) => {
+          const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error(T().errDecode)); im.src = dataUrl;
+        });
+        const entry = {
+          rawImg: outImg, rawUrl: dataUrl,
+          prompt: rawPrompt || "(Auto-Outpaint)",
+          mode: isGenView ? "generate" : state.mode,
+          elapsed, seed: usedSeed + i,
+          size: `${outImg.naturalWidth}x${outImg.naturalHeight}`,
+          hadMask, baseSnapshot: baseSnap, maskSnapshot: maskSnap,
+          lorasUsed: lorasPayload || [], fromDisk: false,
+        };
+        state.history.push(entry);
+        saveEntryToDisk(entry);
+      }
+
+      state.activeHistIdx = firstNewIdx;
+      state.showingResult = true;
+      renderHistory();
+      if (isGenView) renderGeneratePreview();
+      else renderActiveResult();
+      updateToolbarButtons();
+      showInfo(T().doneInfo(elapsed.toFixed(1), items.length, state.history[firstNewIdx].size, usedSeed));
+    } catch (err) {
+      if (err.name === "AbortError") showInfo(T().aborted);
+      else { showInfo(""); showError(String(err.message || err)); }
+    } finally {
+      clearInterval(timer);
+      state.abortCtrl = null;
+      $("runBtn").disabled = false;
+      $("cancelBtn").style.display = "none";
+    }
+  }
+
+  // --- Event wiring ---
+  $("langEn").onclick = () => setLang("en");
+  $("langDe").onclick = () => setLang("de");
+  $("tabGenerate").onclick = () => setView("generate");
+  $("tabEdit").onclick = () => setView("edit");
+  $("checkConnBtn").onclick = checkConnection;
+  $("refreshLorasBtn").onclick = fetchLoras;
+  $("gufoUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") checkConnection(); });
+
+  document.querySelectorAll("#genAspectGrid button").forEach((btn) => {
+    btn.onclick = () => {
+      state.genSizePreset = btn.dataset.gsize;
+      document.querySelectorAll("#genAspectGrid button").forEach((b) => b.classList.toggle("active", b === btn));
+      $("genCustomSizeRow").classList.toggle("hidden", state.genSizePreset !== "custom");
+      updateSizeHint();
+    };
+  });
+  $("genCustomW").oninput = updateSizeHint;
+  $("genCustomH").oninput = updateSizeHint;
+
+  $("sendToEditBtn").onclick = async () => {
+    if (state.activeHistIdx < 0) return;
+    const entry = state.history[state.activeHistIdx];
+    if (!entry.rawImg) {
+      entry.rawImg = await new Promise((resolve, reject) => {
+        const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = entry.rawUrl;
+      });
+    }
+    loadImageObj(entry.rawImg, true);
+  };
+  $("genDownloadBtn").onclick = () => $("downloadBtn").click();
+
+  $("toolBrush").onclick = () => { state.tool = "brush"; $("toolBrush").classList.add("active"); $("toolEraser").classList.remove("active"); };
+  $("toolEraser").onclick = () => { state.tool = "eraser"; $("toolEraser").classList.add("active"); $("toolBrush").classList.remove("active"); };
+  $("brushSize").oninput = (e) => { state.brushSize = parseInt(e.target.value, 10); $("brushSizeVal").textContent = state.brushSize + "px"; };
+
+  $("undoBtn").onclick = () => {
+    if (!state.undoStack.length) return;
+    state.redoStack.push(maskCtx.getImageData(0, 0, state.imgW, state.imgH));
+    maskCtx.putImageData(state.undoStack.pop(), 0, 0);
+    redrawOverlay(); updateToolbarButtons();
+  };
+  $("redoBtn").onclick = () => {
+    if (!state.redoStack.length) return;
+    state.undoStack.push(maskCtx.getImageData(0, 0, state.imgW, state.imgH));
+    maskCtx.putImageData(state.redoStack.pop(), 0, 0);
+    redrawOverlay(); updateToolbarButtons();
+  };
+  $("clearMaskBtn").onclick = () => { if (!state.hasImage) return; pushUndo(); maskCtx.clearRect(0, 0, state.imgW, state.imgH); redrawOverlay(); };
+  $("invertMaskBtn").onclick = () => {
+    if (!state.hasImage) return;
+    pushUndo();
+    const imgData = maskCtx.getImageData(0, 0, state.imgW, state.imgH);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = 255 - d[i + 3]; }
+    maskCtx.putImageData(imgData, 0, 0);
+    redrawOverlay();
+  };
+  $("toggleMaskBtn").onclick = () => { state.showMask = !state.showMask; $("toggleMaskBtn").classList.toggle("active", state.showMask); redrawOverlay(); };
+  $("previewMaskBtn").onclick = () => { if (!state.hasImage) return; $("maskModalImg").src = buildWhiteOnBlackMaskCanvas().toDataURL("image/png"); $("maskModal").classList.add("visible"); };
+  $("closeMaskModal").onclick = () => $("maskModal").classList.remove("visible");
+  $("maskModal").onclick = (e) => { if (e.target === $("maskModal")) $("maskModal").classList.remove("visible"); };
+
+  $("zoomInBtn").onclick = () => { state.zoom = Math.min(4, state.zoom * 1.25); applyTransform(); };
+  $("zoomOutBtn").onclick = () => { state.zoom = Math.max(0.25, state.zoom / 1.25); applyTransform(); };
+  $("zoomFitBtn").onclick = resetView;
+
+  $("compareBtn").onclick = () => {
+    if (state.activeHistIdx < 0) return;
+    state.compareMode = !state.compareMode;
+    if (state.compareMode) state.showingResult = true;
+    renderActiveResult(); updateToolbarButtons();
+  };
+  $("viewModeBtn").onclick = () => {
+    if (state.activeHistIdx < 0) return;
+    state.showingResult = !state.showingResult;
+    if (!state.showingResult) state.compareMode = false;
+    renderActiveResult(); updateToolbarButtons();
+  };
+
+  $("useAsBaseBtn").onclick = async () => {
+    if (state.activeHistIdx < 0) return;
+    const entry = state.history[state.activeHistIdx];
+    if (!entry.rawImg) {
+      entry.rawImg = await new Promise((resolve, reject) => {
+        const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = entry.rawUrl;
+      });
+    }
+    computeComposite(entry);
+    const im = new Image();
+    im.onload = () => loadImageObj(im);
+    im.src = compCanvas.toDataURL("image/png");
+  };
+  $("downloadBtn").onclick = async () => {
+    if (state.activeHistIdx < 0) return;
+    const entry = state.history[state.activeHistIdx];
+    if (!entry.rawImg) {
+      entry.rawImg = await new Promise((resolve, reject) => {
+        const im = new Image(); im.onload = () => resolve(im); im.onerror = reject; im.src = entry.rawUrl;
+      });
+    }
+    computeComposite(entry);
+    const a = document.createElement("a");
+    a.href = compCanvas.toDataURL("image/png");
+    a.download = `gufo-${entry.mode || "image"}-${Date.now()}.png`;
+    a.click();
+  };
+
+  function setMode(m) {
+    state.mode = m;
+    document.querySelectorAll(".mode-tab").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+    $("outpaintPanel").classList.toggle("hidden", m !== "outpaint");
+    $("prefixInput").value = m === "outpaint" ? getOutpaintPrefix() : PREFIX_DEFAULTS[m];
+    updateModeTexts();
+    if (m === "outpaint") {
+      $("featherRange").value = 18; $("featherVal").textContent = "18 px";
+      $("expandRange").value = 2; $("expandVal").textContent = "2 px";
+    }
+    updateToolbarButtons();
+  }
+  document.querySelectorAll(".mode-tab").forEach((btn) => { btn.onclick = () => setMode(btn.dataset.mode); });
+
+  document.querySelectorAll("[data-aspect]").forEach((btn) => { btn.onclick = () => applyAspectOutpaint(btn.dataset.aspect); });
+  function onManualPadChange() {
+    if (!state.sourceImg) return;
+    state.pad = {
+      l: Math.max(0, Math.min(2048, parseInt($("padL").value || "0", 10) || 0)),
+      r: Math.max(0, Math.min(2048, parseInt($("padR").value || "0", 10) || 0)),
+      t: Math.max(0, Math.min(2048, parseInt($("padT").value || "0", 10) || 0)),
+      b: Math.max(0, Math.min(2048, parseInt($("padB").value || "0", 10) || 0)),
+    };
+    rebuildWorkingCanvasFromSource();
+  }
+  for (const id of ["padL", "padR", "padT", "padB"]) $(id).onchange = onManualPadChange;
+  $("overlapRange").oninput = (e) => { $("overlapVal").textContent = e.target.value + " px"; if (state.sourceImg && hasOutpaintPad()) rebuildWorkingCanvasFromSource(); };
+  $("outpaintFill").onchange = () => {
+    if (state.mode === "outpaint") $("prefixInput").value = getOutpaintPrefix();
+    if (state.sourceImg && hasOutpaintPad()) rebuildWorkingCanvasFromSource();
+  };
+  $("outpaintResetBtn").onclick = () => {
+    if (!state.sourceImg) return;
+    state.pad = { l: 0, r: 0, t: 0, b: 0 };
+    $("padL").value = 0; $("padR").value = 0; $("padT").value = 0; $("padB").value = 0;
+    rebuildWorkingCanvasFromSource();
+  };
+
+  $("pixelLockCheck").onchange = renderActiveResult;
+  $("colorMatchCheck").onchange = renderActiveResult;
+  $("colorMatchRange").oninput = (e) => { $("colorMatchVal").textContent = e.target.value + "%"; renderActiveResult(); };
+  $("featherRange").oninput = (e) => { $("featherVal").textContent = e.target.value + " px"; renderActiveResult(); };
+  $("expandRange").oninput = (e) => { $("expandVal").textContent = e.target.value + " px"; renderActiveResult(); };
+
+  document.querySelectorAll("#nPills button").forEach((btn) => {
+    btn.onclick = () => {
+      state.nVariants = parseInt(btn.dataset.n, 10);
+      document.querySelectorAll("#nPills button").forEach((b) => b.classList.toggle("active", b === btn));
+    };
+  });
+  $("lockSeedBtn").onclick = () => { if (state.lastSeed != null) $("seedInput").value = state.lastSeed; };
+  $("randSeedBtn").onclick = () => { $("seedInput").value = ""; };
+
+  $("sizePreset").onchange = () => { $("customSizeRow").classList.toggle("hidden", $("sizePreset").value !== "custom"); updateSizeHint(); };
+  $("customW").oninput = updateSizeHint;
+  $("customH").oninput = updateSizeHint;
+
+  $("openFileBtn").onclick = () => $("fileInput").click();
+  $("dropPickBtn").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
+
+  for (const el of [editStage, $("genStage")]) {
+    el.addEventListener("dragover", (e) => { e.preventDefault(); $("dropzone").classList.add("drag"); });
+    el.addEventListener("dragleave", () => $("dropzone").classList.remove("drag"));
+    el.addEventListener("drop", (e) => {
+      e.preventDefault(); $("dropzone").classList.remove("drag");
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    });
+  }
+  window.addEventListener("paste", (e) => {
+    if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    for (const item of e.clipboardData?.items || []) {
+      if (item.type.startsWith("image/")) { loadFile(item.getAsFile()); break; }
+    }
+  });
+
+  function renderExtraRefs() {
+    const list = $("extraRefsList");
+    list.innerHTML = "";
+    if (!state.extraRefs.length) {
+      list.innerHTML = `<span class="hint">${T().extraRefsEmpty}</span>`;
+      return;
+    }
+    state.extraRefs.forEach((ref, idx) => {
+      const chip = document.createElement("div"); chip.className = "ref-chip"; chip.title = ref.name;
+      const img = document.createElement("img"); img.src = ref.dataUrl;
+      const del = document.createElement("button"); del.textContent = "×";
+      del.onclick = () => { state.extraRefs.splice(idx, 1); renderExtraRefs(); };
+      chip.appendChild(img); chip.appendChild(del); list.appendChild(chip);
+    });
+  }
+  $("addRefBtn").onclick = () => $("refFileInput").click();
+  $("refFileInput").onchange = (e) => {
+    for (const file of e.target.files) {
+      if (!file.type.startsWith("image/")) continue;
+      if (state.extraRefs.length >= 8) break;
+      const reader = new FileReader();
+      reader.onload = () => { state.extraRefs.push({ name: file.name, dataUrl: reader.result, blob: file }); renderExtraRefs(); };
+      reader.readAsDataURL(file);
+    }
+    e.target.value = "";
+  };
+
+  $("runBtn").onclick = runGeneration;
+  $("cancelBtn").onclick = () => { if (state.abortCtrl) state.abortCtrl.abort(); };
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault(); if (!$("runBtn").disabled) runGeneration(); return;
+    }
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (e.code === "Space" && state.view === "edit") {
+      e.preventDefault(); state.spaceDown = true; editStage.classList.add("panning"); brushCursor.style.display = "none"; return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && state.view === "edit") {
+      e.preventDefault(); if (e.shiftKey) $("redoBtn").click(); else $("undoBtn").click();
+    } else if (state.view === "edit" && e.key.toLowerCase() === "b") $("toolBrush").click();
+    else if (state.view === "edit" && e.key.toLowerCase() === "e") $("toolEraser").click();
+    else if (state.view === "edit" && e.key.toLowerCase() === "m") $("toggleMaskBtn").click();
+    else if (state.view === "edit" && e.key === "0") resetView();
+    else if (state.view === "edit" && e.key === "[") {
+      state.brushSize = Math.max(4, state.brushSize - 8); $("brushSize").value = state.brushSize; $("brushSizeVal").textContent = state.brushSize + "px";
+    } else if (state.view === "edit" && e.key === "]") {
+      state.brushSize = Math.min(220, state.brushSize + 8); $("brushSize").value = state.brushSize; $("brushSizeVal").textContent = state.brushSize + "px";
+    } else if (e.key === "ArrowLeft" && state.activeHistIdx > 0) {
+      state.activeHistIdx--; renderHistory(); renderActiveResult(); updateToolbarButtons();
+    } else if (e.key === "ArrowRight" && state.activeHistIdx < state.history.length - 1) {
+      state.activeHistIdx++; renderHistory(); renderActiveResult(); updateToolbarButtons();
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space") { state.spaceDown = false; editStage.classList.remove("panning"); }
+  });
+  editStage.addEventListener("wheel", (e) => {
+    if (!state.hasImage) return;
+    e.preventDefault();
+    if (e.altKey) {
+      state.brushSize = Math.min(220, Math.max(4, state.brushSize + (e.deltaY < 0 ? 6 : -6)));
+      $("brushSize").value = state.brushSize; $("brushSizeVal").textContent = state.brushSize + "px";
+      updateCursor(e);
+    } else {
+      state.zoom = Math.min(4, Math.max(0.25, state.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      applyTransform(); updateCursor(e);
+    }
+  }, { passive: false });
+
+  window.addEventListener("resize", updateCanvasLayout);
+
+  // Init
+  (async () => {
+    try {
+      const cfg = await (await fetch("/api/config")).json();
+      const saved = localStorage.getItem("gufo_image_url");
+      $("gufoUrl").value = saved || cfg.default_gufo_url || "http://127.0.0.1:8094";
+    } catch {}
+    applyLanguage();
+    setView("generate");
+    checkConnection();
+    loadSavedGallery();
+  })();
+})();
+</script>
+</body>
+</html>
