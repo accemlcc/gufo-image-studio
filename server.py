@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Local HTTP server and CORS-free proxy for Gufo Image Studio (Qwen-Image-2.1).
+"""Local HTTP server and CORS-free proxy for Gufo Image Studio.
 
 Zero third-party dependencies (Python 3 stdlib only). Serves the single-page
-brush-inpaint & outpaint canvas UI, forwards /api/* requests to a running Gufo
-server (`gufo serve image ...`), and optionally persists generated PNGs to
-./outputs/ so results survive browser reloads.
+brush-inpaint & outpaint canvas UI, forwards /api/* requests to either:
+  - Gufo (`gufo serve image ...`, default backend)
+  - Unsloth Studio (`POST /api/inference/images/generate`, Krea 2 / FLUX 3 / etc.)
+and persists generated PNGs to ./outputs/ so results survive browser reloads.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import email.parser
+import email.policy
 import http.client
 import json
 import os
@@ -28,6 +31,7 @@ ROOT = Path(__file__).resolve().parent
 INDEX_HTML = ROOT / "index.html"
 OUTPUTS_DIR = ROOT / "outputs"
 DEFAULT_GUFO_URL = os.environ.get("GUFO_IMAGE_URL", "http://127.0.0.1:8094")
+DEFAULT_UNSLOTH_URL = os.environ.get("UNSLOTH_STUDIO_URL", "http://127.0.0.1:8888")
 PROXY_TIMEOUT_S = int(os.environ.get("GUFO_IMAGE_TIMEOUT", "900"))
 MAX_BODY_BYTES = 48 * 1024 * 1024  # 48 MiB
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -37,17 +41,81 @@ def normalize_gufo_url(raw: str | None) -> str:
     url = (raw or DEFAULT_GUFO_URL).strip().rstrip("/")
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValueError(f"Invalid Gufo URL: {raw!r}")
+        raise ValueError(f"Invalid backend URL: {raw!r}")
     return url
+
+
+def parse_size(size_str: str | None) -> tuple[int, int]:
+    if not size_str or "x" not in str(size_str).lower():
+        return 1024, 1024
+    parts = str(size_str).lower().split("x", 1)
+    try:
+        w, h = int(parts[0]), int(parts[1])
+        if w >= 256 and h >= 256:
+            return w, h
+    except ValueError:
+        pass
+    return 1024, 1024
+
+
+def parse_multipart_form(body: bytes, content_type: str) -> tuple[dict[str, str], list[tuple[str, str, bytes]]]:
+    """Parse multipart/form-data using stdlib email.parser (no cgi module needed)."""
+    raw_msg = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1") + body
+    msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(raw_msg)
+    fields: dict[str, str] = {}
+    files: list[tuple[str, str, bytes]] = []
+    if not msg.is_multipart():
+        return fields, files
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition") or ""
+        filename = part.get_filename()
+        payload = part.get_payload(decode=True) or b""
+        if filename is not None:
+            files.append((name, filename, payload))
+        else:
+            fields[name] = payload.decode("utf-8", errors="replace")
+    return fields, files
+
+
+def map_loras_to_unsloth(loras_raw) -> list[dict] | None:
+    if loras_raw is None:
+        return None
+    if isinstance(loras_raw, str):
+        try:
+            loras_raw = json.loads(loras_raw)
+        except Exception:
+            return None
+    if not isinstance(loras_raw, list):
+        return None
+    out = []
+    for item in loras_raw:
+        if not isinstance(item, dict):
+            continue
+        lid = str(item.get("name") or item.get("id") or "").strip()
+        if not lid:
+            continue
+        try:
+            w = float(item.get("scale", item.get("weight", 1.0)))
+        except (TypeError, ValueError):
+            w = 1.0
+        out.append({"id": lid, "weight": max(0.0, min(2.0, round(w, 3)))})
+    return out
 
 
 class StudioServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, addr: tuple[str, int], default_gufo_url: str, outputs_dir: Path | None = None):
+    def __init__(
+        self,
+        addr: tuple[str, int],
+        default_gufo_url: str,
+        outputs_dir: Path | None = None,
+        default_unsloth_url: str = DEFAULT_UNSLOTH_URL,
+    ):
         super().__init__(addr, StudioHandler)
         self.default_gufo_url = default_gufo_url
+        self.default_unsloth_url = default_unsloth_url
         self.outputs_dir = outputs_dir or OUTPUTS_DIR
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -58,7 +126,7 @@ class StudioHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         sys.stderr.write(f"[gufo-image-studio] {self.address_string()} - {fmt % args}\n")
 
-    def _send_json(self, status: int, payload: dict) -> None:
+    def _send_json(self, status: int, payload) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -81,14 +149,52 @@ class StudioHandler(BaseHTTPRequestHandler):
             return None
         return self.rfile.read(length)
 
+    def _backend_type(self) -> str:
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        raw = (self.headers.get("X-Backend-Type") or qs.get("backend", ["gufo"])[0] or "gufo").strip().lower()
+        return "unsloth" if raw == "unsloth" else "gufo"
+
+    def _backend_token(self) -> str:
+        return (self.headers.get("X-Backend-Token") or "").strip()
+
     def _target_url(self) -> str:
         header_url = self.headers.get("X-Gufo-Url")
         qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         param_url = qs.get("gufo_url", [None])[0]
-        return normalize_gufo_url(header_url or param_url or self.server.default_gufo_url)
+        fallback = self.server.default_unsloth_url if self._backend_type() == "unsloth" else self.server.default_gufo_url
+        return normalize_gufo_url(header_url or param_url or fallback)
 
-    def _proxy(self, method: str, upstream_path: str, body: bytes | None = None,
-               content_type: str | None = None) -> None:
+    def _upstream_request(
+        self,
+        method: str,
+        base: str,
+        path: str,
+        body: bytes | None = None,
+        content_type: str | None = None,
+        token: str = "",
+    ) -> tuple[int, bytes, str]:
+        url = base + path
+        headers: dict[str, str] = {"Accept": "application/json, image/png, */*"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if token:
+            headers["Authorization"] = token if token.lower().startswith("bearer ") else f"Bearer {token}"
+        req = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=PROXY_TIMEOUT_S) as resp:
+                return resp.status, resp.read(), resp.headers.get("Content-Type", "application/json")
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read()
+            ct = exc.headers.get("Content-Type", "application/json") if exc.headers else "application/json"
+            return exc.code, err_body, ct
+
+    def _proxy(
+        self,
+        method: str,
+        upstream_path: str,
+        body: bytes | None = None,
+        content_type: str | None = None,
+    ) -> None:
         try:
             base = self._target_url()
         except ValueError as exc:
@@ -96,35 +202,291 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         url = base + upstream_path
-        headers: dict[str, str] = {"Accept": "application/json"}
-        if content_type:
-            headers["Content-Type"] = content_type
-
-        req = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=PROXY_TIMEOUT_S) as resp:
-                data = resp.read()
-                resp_ct = resp.headers.get("Content-Type", "application/json")
-                self.send_response(resp.status)
-                self.send_header("Content-Type", resp_ct)
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read()
-            resp_ct = exc.headers.get("Content-Type", "application/json") if exc.headers else "application/json"
-            self.send_response(exc.code)
+            status, data, resp_ct = self._upstream_request(
+                method, base, upstream_path, body=body, content_type=content_type, token=self._backend_token()
+            )
+            self.send_response(status)
             self.send_header("Content-Type", resp_ct)
-            self.send_header("Content-Length", str(len(err_body)))
+            self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(err_body)
+            self.wfile.write(data)
         except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
             self._send_json(
                 HTTPStatus.BAD_GATEWAY,
                 {"error": {"message": f"Gufo unreachable ({url}): {exc}"}},
             )
+
+    # --- Unsloth Studio adapter ---
+
+    def _unsloth_error(self, status: int, raw: bytes) -> None:
+        detail = ""
+        try:
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+            detail = parsed.get("detail") or parsed.get("error", {}).get("message") or str(parsed)
+        except Exception:
+            detail = raw.decode("utf-8", errors="replace")[:300]
+        if status in (401, 403):
+            detail = (
+                f"Unsloth Studio auth required ({detail}). "
+                "Enter an Unsloth API key or enable Keyless Local Access (full) in Unsloth Studio settings."
+            )
+        self._send_json(status, {"error": {"message": detail}})
+
+    def _unsloth_get_status(self, base: str, token: str) -> tuple[int, dict | None, bytes]:
+        status, raw, _ = self._upstream_request("GET", base, "/api/inference/images/status", token=token)
+        if status != 200:
+            return status, None, raw
+        try:
+            return 200, json.loads(raw.decode("utf-8")), raw
+        except Exception:
+            return 502, None, raw
+
+    def _handle_unsloth_models(self) -> None:
+        try:
+            base = self._target_url()
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        token = self._backend_token()
+        try:
+            status, st, raw = self._unsloth_get_status(base, token)
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": {"message": f"Unsloth Studio unreachable ({base}): {exc}"}},
+            )
+            return
+        if status != 200 or st is None:
+            self._unsloth_error(status, raw)
+            return
+
+        loaded = bool(st.get("loaded"))
+        model_id = str(st.get("repo_id") or st.get("model_path") or st.get("family") or "").strip()
+        family = str(st.get("family") or "").strip()
+        defaults = st.get("generation_defaults") or {}
+        data = []
+        if loaded and model_id:
+            data.append({"id": model_id, "family": family, "defaults": defaults})
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "object": "list",
+                "data": data,
+                "unsloth_status": {
+                    "loaded": loaded,
+                    "model": model_id,
+                    "family": family,
+                    "defaults": defaults,
+                },
+            },
+        )
+
+    def _handle_unsloth_loras(self) -> None:
+        try:
+            base = self._target_url()
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        token = self._backend_token()
+        try:
+            st_code, st, _ = self._unsloth_get_status(base, token)
+            family = str((st or {}).get("family") or "").strip() if st_code == 200 else ""
+            q = f"?family={urllib.parse.quote(family)}" if family else ""
+            code, raw, _ = self._upstream_request("GET", base, f"/api/models/diffusion-loras{q}", token=token)
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": {"message": f"Unsloth Studio unreachable ({base}): {exc}"}},
+            )
+            return
+        if code != 200:
+            self._unsloth_error(code, raw)
+            return
+
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self._send_json(HTTPStatus.OK, [])
+            return
+
+        out = []
+        for item in payload.get("loras") or []:
+            lid = str(item.get("id") or "").strip()
+            if not lid:
+                continue
+            wd = item.get("weight_default")
+            out.append({
+                "name": lid,
+                "alias": str(item.get("display_name") or lid),
+                "default_scale": None,
+                "recommended_scale": float(wd) if isinstance(wd, (int, float)) else 0.8,
+                "metadata": {
+                    "format": str(item.get("format") or ""),
+                    "rank": str(item.get("source") or ""),
+                },
+            })
+        self._send_json(HTTPStatus.OK, out)
+
+    def _unsloth_run_generate(self, req_payload: dict) -> None:
+        try:
+            base = self._target_url()
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        token = self._backend_token()
+        encoded = json.dumps(req_payload).encode("utf-8")
+        try:
+            code, raw, _ = self._upstream_request(
+                "POST",
+                base,
+                "/api/inference/images/generate",
+                body=encoded,
+                content_type="application/json",
+                token=token,
+            )
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": {"message": f"Unsloth Studio unreachable ({base}): {exc}"}},
+            )
+            return
+        if code != 200:
+            self._unsloth_error(code, raw)
+            return
+
+        try:
+            resp = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"Invalid Unsloth JSON: {exc}"}})
+            return
+
+        images = resp.get("images") or []
+        if not images:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": "Unsloth Studio returned no images"}})
+            return
+
+        out_data = []
+        for img in images:
+            img_url = str(img.get("url") or "").strip()
+            if not img_url:
+                continue
+            fetch_path = img_url if img_url.startswith("/") else f"/{img_url}"
+            try:
+                fcode, png_bytes, _ = self._upstream_request("GET", base, fetch_path, token=token)
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": {"message": f"Failed to fetch image from Unsloth ({fetch_path}): {exc}"}},
+                )
+                return
+            if fcode != 200:
+                self._unsloth_error(fcode, png_bytes)
+                return
+            entry: dict = {"b64_json": base64.b64encode(png_bytes).decode("ascii")}
+            if img.get("seed") is not None:
+                entry["seed"] = img["seed"]
+            out_data.append(entry)
+
+        self._send_json(HTTPStatus.OK, {"data": out_data})
+
+    def _handle_unsloth_generate(self, body: bytes) -> None:
+        try:
+            src = json.loads(body.decode("utf-8"))
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": f"Invalid JSON: {exc}"}})
+            return
+
+        w, h = parse_size(src.get("size"))
+        req: dict = {
+            "prompt": str(src.get("prompt") or "").strip(),
+            "width": w,
+            "height": h,
+        }
+        if not req["prompt"]:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Prompt is required"}})
+            return
+        if src.get("negative_prompt"):
+            req["negative_prompt"] = str(src["negative_prompt"])
+        if src.get("steps") is not None:
+            req["steps"] = int(src["steps"])
+        if src.get("guidance_scale") is not None:
+            req["guidance"] = float(src["guidance_scale"])
+        if src.get("seed") is not None:
+            req["seed"] = int(src["seed"])
+        if src.get("n") is not None:
+            req["batch_size"] = max(1, min(32, int(src["n"])))
+        loras = map_loras_to_unsloth(src.get("loras"))
+        if loras is not None:
+            req["loras"] = loras
+        self._unsloth_run_generate(req)
+
+    def _handle_unsloth_edit(self, body: bytes, content_type: str) -> None:
+        fields, files = parse_multipart_form(body, content_type)
+        prompt = str(fields.get("prompt") or "").strip()
+        if not prompt:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Prompt is required"}})
+            return
+        if not files:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Source image is required"}})
+            return
+
+        w, h = parse_size(fields.get("size"))
+        req: dict = {
+            "prompt": prompt,
+            "width": w,
+            "height": h,
+        }
+        if fields.get("negative_prompt"):
+            req["negative_prompt"] = fields["negative_prompt"]
+        if fields.get("steps"):
+            req["steps"] = int(fields["steps"])
+        if fields.get("guidance_scale"):
+            req["guidance"] = float(fields["guidance_scale"])
+        if fields.get("seed"):
+            req["seed"] = int(fields["seed"])
+        if fields.get("n"):
+            req["batch_size"] = max(1, min(32, int(fields["n"])))
+        loras = map_loras_to_unsloth(fields.get("loras"))
+        if loras is not None:
+            req["loras"] = loras
+
+        # Separate primary image, mask (if uploaded as mask.png), and extra reference images.
+        init_bytes: bytes | None = None
+        mask_bytes: bytes | None = None
+        extra_refs: list[bytes] = []
+        for _fname_field, filename, raw in files:
+            low = filename.lower()
+            if low == "mask.png" and mask_bytes is None:
+                mask_bytes = raw
+            elif init_bytes is None:
+                init_bytes = raw
+            else:
+                extra_refs.append(raw)
+
+        if init_bytes is None:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Source image missing"}})
+            return
+
+        req["init_image"] = "data:image/png;base64," + base64.b64encode(init_bytes).decode("ascii")
+        edit_mode = str(fields.get("edit_mode") or "").strip().lower()
+        if mask_bytes is not None:
+            req["mask_image"] = "data:image/png;base64," + base64.b64encode(mask_bytes).decode("ascii")
+            req["strength"] = 1.0 if edit_mode == "outpaint" else 0.92
+            if edit_mode == "outpaint":
+                req["workflow"] = "outpaint"
+        else:
+            req["workflow"] = "edit"
+            if extra_refs:
+                req["reference_images"] = [
+                    "data:image/png;base64," + base64.b64encode(r).decode("ascii")
+                    for r in extra_refs[:9]
+                ]
+
+        self._unsloth_run_generate(req)
+
+    # --- Gallery & static ---
 
     def _handle_gallery_list(self) -> None:
         items = []
@@ -204,19 +566,34 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/config":
-            self._send_json(HTTPStatus.OK, {"default_gufo_url": self.server.default_gufo_url})
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "default_gufo_url": self.server.default_gufo_url,
+                    "default_unsloth_url": self.server.default_unsloth_url,
+                },
+            )
             return
 
         if path == "/api/health":
-            self._proxy("GET", "/health")
+            if self._backend_type() == "unsloth":
+                self._handle_unsloth_models()
+            else:
+                self._proxy("GET", "/health")
             return
 
         if path == "/api/models":
-            self._proxy("GET", "/v1/models")
+            if self._backend_type() == "unsloth":
+                self._handle_unsloth_models()
+            else:
+                self._proxy("GET", "/v1/models")
             return
 
         if path == "/api/loras":
-            self._proxy("GET", "/sdapi/v1/loras")
+            if self._backend_type() == "unsloth":
+                self._handle_unsloth_loras()
+            else:
+                self._proxy("GET", "/sdapi/v1/loras")
             return
 
         if path == "/api/gallery":
@@ -256,20 +633,33 @@ class StudioHandler(BaseHTTPRequestHandler):
         if body is None:
             return
         content_type = self.headers.get("Content-Type", "application/octet-stream")
+        if self._backend_type() == "unsloth":
+            if path == "/api/generate":
+                self._handle_unsloth_generate(body)
+            else:
+                self._handle_unsloth_edit(body, content_type)
+            return
+
         upstream = "/v1/images/edits" if path == "/api/edit" else "/v1/images/generations"
         self._proxy("POST", upstream, body=body, content_type=content_type)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Gufo Image Studio (Qwen-Image-2.1 Brush & Outpaint Editor)")
+    parser = argparse.ArgumentParser(description="Gufo Image Studio (Gufo & Unsloth Studio Image Editor)")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8787, help="Bind port (default: 8787)")
     parser.add_argument("--gufo-url", default=DEFAULT_GUFO_URL, help="Default Gufo image server URL")
+    parser.add_argument("--unsloth-url", default=DEFAULT_UNSLOTH_URL, help="Default Unsloth Studio URL")
     args = parser.parse_args()
 
     default_url = normalize_gufo_url(args.gufo_url)
-    srv = StudioServer((args.host, args.port), default_url)
-    print(f"Gufo Image Studio listening on http://{args.host}:{args.port} (Gufo backend: {default_url})", flush=True)
+    default_unsloth = normalize_gufo_url(args.unsloth_url)
+    srv = StudioServer((args.host, args.port), default_url, default_unsloth_url=default_unsloth)
+    print(
+        f"Gufo Image Studio listening on http://{args.host}:{args.port} "
+        f"(Gufo: {default_url} | Unsloth Studio: {default_unsloth})",
+        flush=True,
+    )
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

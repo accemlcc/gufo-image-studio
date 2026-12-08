@@ -1,6 +1,6 @@
 # Gufo Image Studio
 
-A lightweight, zero-dependency local web UI for **[Gufo](https://github.com/gufo-org/gufo)** image generation, brush-masked inpainting, outpainting, and LoRA management — built specifically for **Qwen-Image-2.1** (Base & Turbo).
+A lightweight, zero-dependency local web UI for **[Gufo](https://github.com/gufo-org/gufo)** (Qwen-Image-2.1 Base & Turbo) and **[Unsloth Studio](https://unsloth.ai/)** (Krea 2, FLUX.3 Klein, FLUX.2, Qwen-Image, Z-Image) image generation, brush-masked inpainting, outpainting, and LoRA management.
 
 Runs with **Python 3 standard library + HTML5 Canvas only** (no Node build step, no `pip install`, no Gufo core fork required).
 
@@ -17,7 +17,8 @@ Gufo Image Studio bridges that gap cleanly:
   - **Flat Gray `#808080` (1 ref):** matches the exact training format of [AusBoss Qwen-Image-2.1 Outpaint LoRA](https://huggingface.co/ausboss/Qwen-Image-2.1-Outpaint-LoRA) (~25% faster since only 1 reference is encoded).
   - **Pure Black** (for bright white scenes) and **Edge Stretch + Blur**.
 - **Live Pixel-Lock Compositor (real-time, no re-generation):** keeps 100% original pixels outside your painted mask / interior outpaint frame with edge-clamped feathering (no dark border halos), mask expansion, optional seam color-matching, and an interactive **Before / After** split slider.
-- **Native Gufo LoRA Support:** auto-discovers adapters registered on your Gufo server via `GET /sdapi/v1/loras` with per-adapter toggle, format/rank badge, and scale slider (`-2.00` to `+2.00`) in both Generate and Edit tabs.
+- **Native Gufo & Unsloth Studio Backends (1-click switch):** Switch between **Gufo** (`http://127.0.0.1:8094`) and **Unsloth Studio** (`http://127.0.0.1:8888`) directly in the top bar. In Unsloth Studio mode, `server.py` adapts `/api/inference/images/status`, `/api/models/diffusion-loras`, and `/api/inference/images/generate` (including native `init_image`, `mask_image`, `workflow: "outpaint"`, and LoRA weights) so your full canvas workflow works seamlessly with Krea 2, FLUX.3 Klein, and Civitai LoRAs.
+- **LoRA Discovery & Mixing:** Auto-discovers adapters on Gufo (`GET /sdapi/v1/loras`) or Unsloth Studio (`GET /api/models/diffusion-loras?family=...`) with per-adapter toggle, badge, and scale slider in both Generate and Edit tabs.
 - **Multi-variant batches (`n = 1..4`)**, seed lock (`🔒` / `🎲`), extra reference images, zoom/pan, persistent `outputs/` gallery, and instant **EN / DE** language switch.
 
 ## Quickstart
@@ -42,7 +43,13 @@ To expose LoRAs in the UI, pass one or more `--lora name=/path/to/adapter.safete
 python3 server.py --host 127.0.0.1 --port 8787 --gufo-url http://127.0.0.1:8094
 ```
 
-Open **http://127.0.0.1:8787** in your browser. You can change the Gufo backend URL (local or LAN) at any time in the top bar.
+Open **http://127.0.0.1:8787** in your browser. You can switch between **Gufo** and **Unsloth Studio** (and change URLs or optional Unsloth API key) at any time in the top bar.
+
+### Optional: Using Unsloth Studio as Backend
+
+1. Start Unsloth Studio and load your desired diffusion model (e.g. **Krea 2 Turbo** or **FLUX.3 Klein**) in its web UI.
+2. For local API calls from Gufo Image Studio, either enable **Keyless Local Access (`full`, loopback only)** in Unsloth Studio settings or paste an Unsloth API key into the optional `API Key` field in the top bar.
+3. Select **Unsloth Studio** in the top-bar dropdown and click **Check** — compatible diffusion LoRAs and default steps/guidance populate automatically.
 
 ## Keyboard Shortcuts (Edit & Outpaint tab)
 

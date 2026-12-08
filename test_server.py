@@ -64,6 +64,71 @@ class MockGufoHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": {"message": "unknown"}})
 
 
+class MockUnslothHandler(BaseHTTPRequestHandler):
+    last_gen_payload: dict = {}
+    last_auth: str = ""
+    last_loras_path: str = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _json(self, status: int, data: dict):
+        raw = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        MockUnslothHandler.last_auth = self.headers.get("Authorization", "")
+        if self.headers.get("Authorization") == "Bearer bad-token":
+            self._json(401, {"detail": "Invalid token"})
+            return
+        if self.path == "/api/inference/images/status":
+            self._json(200, {
+                "loaded": True,
+                "repo_id": "krea/krea-2-turbo",
+                "family": "krea-2",
+                "generation_defaults": {"steps": 8, "guidance": 0.0},
+            })
+        elif self.path.startswith("/api/models/diffusion-loras"):
+            MockUnslothHandler.last_loras_path = self.path
+            self._json(200, {
+                "loras": [{
+                    "id": "fantasy_krea_v1",
+                    "display_name": "Fantasy Style v1",
+                    "source": "local",
+                    "format": "safetensors",
+                    "weight_default": 0.9,
+                }]
+            })
+        elif self.path == "/api/inference/images/gallery/img_001/file":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(TINY_PNG)))
+            self.end_headers()
+            self.wfile.write(TINY_PNG)
+        else:
+            self._json(404, {"detail": f"not found: {self.path}"})
+
+    def do_POST(self):
+        MockUnslothHandler.last_auth = self.headers.get("Authorization", "")
+        n = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(n)
+        if self.path == "/api/inference/images/generate":
+            MockUnslothHandler.last_gen_payload = json.loads(body)
+            self._json(200, {
+                "images": [{
+                    "id": "img_001",
+                    "url": "/api/inference/images/gallery/img_001/file",
+                    "seed": MockUnslothHandler.last_gen_payload.get("seed", 123),
+                }]
+            })
+        else:
+            self._json(404, {"detail": "unknown"})
+
+
 def main():
     mock = ThreadingHTTPServer(("127.0.0.1", 0), MockGufoHandler)
     mock_port = mock.server_address[1]
@@ -71,8 +136,12 @@ def main():
     t_mock = threading.Thread(target=mock.serve_forever, daemon=True)
     t_mock.start()
 
+    unsloth_mock = ThreadingHTTPServer(("127.0.0.1", 0), MockUnslothHandler)
+    unsloth_url = f"http://127.0.0.1:{unsloth_mock.server_address[1]}"
+    threading.Thread(target=unsloth_mock.serve_forever, daemon=True).start()
+
     tmp_dir = tempfile.TemporaryDirectory()
-    studio = StudioServer(("127.0.0.1", 0), mock_url, outputs_dir=Path(tmp_dir.name))
+    studio = StudioServer(("127.0.0.1", 0), mock_url, outputs_dir=Path(tmp_dir.name), default_unsloth_url=unsloth_url)
     studio_port = studio.server_address[1]
     studio_url = f"http://127.0.0.1:{studio_port}"
     t_studio = threading.Thread(target=studio.serve_forever, daemon=True)
@@ -168,10 +237,88 @@ def main():
             err = json.loads(e.read())
             assert "Gufo unreachable" in err["error"]["message"]
 
-        print("ALL Gufo Image Studio proxy, gallery & contract tests PASSED!")
+        # 7. Unsloth Studio adapter: models, LoRAs, generate, outpaint edit, auth error
+        u_hdrs = {
+            "X-Backend-Type": "unsloth",
+            "X-Gufo-Url": unsloth_url,
+            "X-Backend-Token": "test-key-123",
+        }
+        with urllib.request.urlopen(urllib.request.Request(studio_url + "/api/models", headers=u_hdrs)) as r:
+            udata = json.loads(r.read())
+            assert udata["data"][0]["id"] == "krea/krea-2-turbo"
+            assert udata["unsloth_status"]["family"] == "krea-2"
+            assert udata["unsloth_status"]["defaults"]["steps"] == 8
+            assert MockUnslothHandler.last_auth == "Bearer test-key-123"
+
+        with urllib.request.urlopen(urllib.request.Request(studio_url + "/api/loras", headers=u_hdrs)) as r:
+            uloras = json.loads(r.read())
+            assert MockUnslothHandler.last_loras_path == "/api/models/diffusion-loras?family=krea-2"
+            assert uloras[0]["name"] == "fantasy_krea_v1"
+            assert uloras[0]["alias"] == "Fantasy Style v1"
+            assert uloras[0]["recommended_scale"] == 0.9
+
+        req = urllib.request.Request(
+            studio_url + "/api/generate",
+            data=json.dumps({
+                "prompt": "A dragon over snowy mountains",
+                "size": "1280x768",
+                "steps": 8,
+                "guidance_scale": 0.0,
+                "n": 1,
+                "seed": 77,
+                "loras": [{"name": "fantasy_krea_v1", "scale": 0.85}],
+            }).encode(),
+            headers={**u_hdrs, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as r:
+            ures = json.loads(r.read())
+            assert base64.b64decode(ures["data"][0]["b64_json"]) == TINY_PNG
+            ug = MockUnslothHandler.last_gen_payload
+            assert ug["width"] == 1280 and ug["height"] == 768 and ug["steps"] == 8
+            assert ug["guidance"] == 0.0 and ug["batch_size"] == 1 and ug["seed"] == 77
+            assert ug["loras"] == [{"id": "fantasy_krea_v1", "weight": 0.85}]
+
+        mp_outpaint = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nExtend forest\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"size\"\r\n\r\n1280x1024\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"edit_mode\"\r\n\r\noutpaint\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"original.png\"\r\n"
+            f"Content-Type: image/png\r\n\r\n"
+        ).encode() + TINY_PNG + (
+            f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"mask.png\"\r\n"
+            f"Content-Type: image/png\r\n\r\n"
+        ).encode() + TINY_PNG + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(
+            studio_url + "/api/edit",
+            data=mp_outpaint,
+            headers={**u_hdrs, "Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as r:
+            ures = json.loads(r.read())
+            assert base64.b64decode(ures["data"][0]["b64_json"]) == TINY_PNG
+            ue = MockUnslothHandler.last_gen_payload
+            assert ue["workflow"] == "outpaint" and ue["strength"] == 1.0
+            assert ue["init_image"].startswith("data:image/png;base64,")
+            assert ue["mask_image"].startswith("data:image/png;base64,")
+
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                studio_url + "/api/models",
+                headers={**u_hdrs, "X-Backend-Token": "bad-token"},
+            ))
+            raise AssertionError("Expected 401")
+        except urllib.error.HTTPError as e:
+            assert e.code == 401
+            err = json.loads(e.read())
+            assert "Unsloth Studio auth required" in err["error"]["message"]
+
+        print("ALL Gufo + Unsloth Studio proxy, gallery & contract tests PASSED!")
     finally:
         studio.shutdown()
         mock.shutdown()
+        unsloth_mock.shutdown()
         tmp_dir.cleanup()
 
 
