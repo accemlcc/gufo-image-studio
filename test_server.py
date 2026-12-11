@@ -314,6 +314,9 @@ def main():
             err = json.loads(e.read())
             assert "Unsloth Studio auth required" in err["error"]["message"]
 
+        with urllib.request.urlopen(studio_url + "/health") as r:
+            assert r.status == 200 and json.loads(r.read())["status"] == "ok"
+
         print("ALL Gufo + Unsloth Studio proxy, gallery & contract tests PASSED!")
     finally:
         studio.shutdown()

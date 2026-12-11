@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gufo Image Studio · Qwen-Image-2.1</title>
+<title>Gufo Image Studio</title>
 <style>
   :root {
     --bg: #0f1117;
@@ -172,6 +172,45 @@
     display: none;
   }
   #outpaintFrame.visible { display: block; }
+
+  #tileFrame {
+    position: absolute; pointer-events: none; z-index: 16;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    display: none;
+  }
+  #tileFrame.visible { display: block; }
+  #tileFrame.frame-tool { pointer-events: auto; cursor: move; background: rgba(108, 140, 255, 0.06); }
+  .tile-bar {
+    position: absolute; left: 50%; top: 5px; transform: translateX(-50%);
+    pointer-events: auto; cursor: move;
+    background: rgba(15, 17, 23, 0.92); color: #dce5ff;
+    border: 1px solid var(--accent); border-radius: 999px;
+    padding: 2px 9px; font-size: 10.5px; font-weight: 600;
+    white-space: nowrap; user-select: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  .tile-handle {
+    position: absolute; width: 11px; height: 11px;
+    background: #fff; border: 2px solid var(--accent); border-radius: 3px;
+    pointer-events: auto; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  }
+  .tile-handle.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+  .tile-handle.n  { left: 50%; top: -6px; transform: translateX(-50%); cursor: ns-resize; }
+  .tile-handle.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+  .tile-handle.e  { right: -6px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+  .tile-handle.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+  .tile-handle.s  { left: 50%; bottom: -6px; transform: translateX(-50%); cursor: ns-resize; }
+  .tile-handle.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+  .tile-handle.w  { left: -6px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+  .quick-expand-row { display: grid; grid-template-columns: 76px repeat(4, 1fr); gap: 4px; align-items: center; }
+  .quick-expand-row button { justify-content: center; padding: 5px 4px; font-size: 11px; }
+  .tile-snap-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .tile-snap-grid button { justify-content: center; padding: 5px 4px; font-size: 11px; }
+  button.accent-soft {
+    background: rgba(108,140,255,0.16); border-color: rgba(108,140,255,0.55); color: #dce5ff;
+  }
+  button.accent-soft:hover:not(:disabled) { background: rgba(108,140,255,0.28); border-color: var(--accent); }
 
   #brushCursor {
     position: fixed; pointer-events: none; z-index: 999;
@@ -358,10 +397,14 @@
       <div class="toolbar hidden" id="editToolbar">
         <button id="toolBrush" class="active"></button>
         <button id="toolEraser"></button>
+        <button id="toolRect"></button>
+        <button id="toolEllipse"></button>
+        <button id="toolFrame"></button>
         <div class="slider-inline" id="brushSizeWrap">
           <input type="range" id="brushSize" min="4" max="220" value="44">
           <span id="brushSizeVal" style="min-width:34px;">44px</span>
         </div>
+        <button id="brushSoftBtn"></button>
         <div class="tb-sep"></div>
         <button id="undoBtn" disabled>↶</button>
         <button id="redoBtn" disabled>↷</button>
@@ -409,6 +452,17 @@
           <canvas id="baseCanvas"></canvas>
           <canvas id="overlayCanvas"></canvas>
           <div id="outpaintFrame"></div>
+          <div id="tileFrame">
+            <div class="tile-bar" id="tileBar" data-dir="move"><span id="tileBarLabel">1024×1024 · 1:1</span></div>
+            <div class="tile-handle nw" data-dir="nw"></div>
+            <div class="tile-handle n" data-dir="n"></div>
+            <div class="tile-handle ne" data-dir="ne"></div>
+            <div class="tile-handle e" data-dir="e"></div>
+            <div class="tile-handle se" data-dir="se"></div>
+            <div class="tile-handle s" data-dir="s"></div>
+            <div class="tile-handle sw" data-dir="sw"></div>
+            <div class="tile-handle w" data-dir="w"></div>
+          </div>
           <canvas id="resultCanvas"></canvas>
           <div id="splitHandle"></div>
           <div id="viewBadge" class="view-badge"></div>
@@ -493,6 +547,17 @@
                 <button data-aspect="zoomout">+25%</button>
                 <button data-aspect="wide">+50% L/R</button>
               </div>
+              <div class="quick-expand-row">
+                <select id="quickExpandStep" style="padding:4px 5px;font-size:11px;">
+                  <option value="256">+256</option>
+                  <option value="384">+384</option>
+                  <option value="512" selected>+512</option>
+                </select>
+                <button data-expand-dir="l" id="btnExpandL">← L</button>
+                <button data-expand-dir="r" id="btnExpandR">R →</button>
+                <button data-expand-dir="t" id="btnExpandT">↑ T</button>
+                <button data-expand-dir="b" id="btnExpandB">↓ B</button>
+              </div>
               <div class="row-4">
                 <div class="pad-field"><label id="lblPadL"></label><input type="number" id="padL" value="0" min="0" max="2048" step="32"></div>
                 <div class="pad-field"><label id="lblPadR"></label><input type="number" id="padR" value="0" min="0" max="2048" step="32"></div>
@@ -516,6 +581,43 @@
                 </select>
               </div>
               <div class="hint" id="outpaintInfo"></div>
+            </div>
+          </div>
+
+          <!-- Tile-Window / Hi-Res Crop Panel -->
+          <div class="section" id="tileWindowSection">
+            <div class="section-title">
+              <span id="tileSectionTitle"></span>
+              <span id="tileBadge" style="font-weight:400;text-transform:none;"></span>
+            </div>
+            <div class="card">
+              <label class="check-row">
+                <input type="checkbox" id="tileWindowCheck">
+                <span id="lblTileWindow"></span>
+              </label>
+              <div id="tileWindowBody" class="hidden" style="display:flex;flex-direction:column;gap:7px;">
+                <div class="row">
+                  <span class="hint" id="lblTileBudget"></span>
+                  <select id="tileBudgetSelect" style="padding:4px 7px;font-size:11.5px;">
+                    <option value="589824">0.6 MP (~768²)</option>
+                    <option value="1048576" selected>1.0 MP (1024²)</option>
+                    <option value="1556480">1.5 MP (~1248²)</option>
+                    <option value="1982464">2.0 MP (~1408²)</option>
+                  </select>
+                </div>
+                <div class="tile-snap-grid">
+                  <button data-tilesnap="l" id="tileSnapL">⇤ L</button>
+                  <button data-tilesnap="r" id="tileSnapR">R ⇥</button>
+                  <button data-tilesnap="t" id="tileSnapT">⤒ T</button>
+                  <button data-tilesnap="b" id="tileSnapB">B ⤓</button>
+                </div>
+                <div class="row-2">
+                  <button id="tileSnapMaskBtn" style="justify-content:center;"></button>
+                  <button id="tileCropCanvasBtn" style="justify-content:center;"></button>
+                </div>
+                <button id="autoTileBtn" class="accent-soft" style="width:100%;justify-content:center;" disabled></button>
+                <div class="hint" id="tileInfoHint"></div>
+              </div>
             </div>
           </div>
 
@@ -709,6 +811,14 @@
       toolBrushTitle: "Brush (B)",
       toolEraser: "🧽 Eraser",
       toolEraserTitle: "Eraser (E)",
+      toolRect: "▭ Rect",
+      toolRectTitle: "Rectangle mask (R) · Shift = square · Alt = erase",
+      toolEllipse: "◯ Ellipse",
+      toolEllipseTitle: "Ellipse mask (O) · Shift = circle · Alt = erase",
+      toolFrame: "⤢ Frame",
+      toolFrameTitle: "Tile-Window frame tool (F) · Drag to move or draw a new generation window",
+      brushSoft: "☁ Soft",
+      brushSoftTitle: "Toggle soft feathered brush edge",
       brushSizeTitle: "Brush size ([ / ] or Alt+Wheel)",
       undoTitle: "Undo (Ctrl+Z)",
       redoTitle: "Redo (Ctrl+Shift+Z)",
@@ -761,6 +871,33 @@
       outpaintInfoEmpty: "Pick an aspect ratio or enter pixels per side.",
       outpaintInfoActive: (sw, sh, w, h, p, ov) => `Original ${sw}×${sh} → Extended ${w}×${h} (L+${p.l} R+${p.r} T+${p.t} B+${p.b}, overlap ${ov}px).`,
       outpaintInfoOrig: (sw, sh) => `Original ${sw}×${sh}. Pick an aspect ratio or enter pixels per side.`,
+      quickExpandStepTitle: "Quick-expand step in pixels",
+      expandLTitle: "Extend canvas left",
+      expandRTitle: "Extend canvas right",
+      expandTTitle: "Extend canvas top",
+      expandBTitle: "Extend canvas bottom",
+      tileSectionTitle: "Tile-Window · Hi-Res Crop",
+      lblTileWindow: "1:1 Tile-Window (no master downscale)",
+      lblTileBudget: "Max tile budget",
+      tileSnapMask: "🎯 Snap to Mask",
+      tileSnapMaskTitle: "Fit tile window over the painted mask / border with unmasked context",
+      tileCropCanvas: "✂ Crop Canvas",
+      tileCropCanvasTitle: "Crop the master canvas to the current tile frame",
+      tileSnapLTitle: "Snap tile frame to left edge",
+      tileSnapRTitle: "Snap tile frame to right edge",
+      tileSnapTTitle: "Snap tile frame to top edge",
+      tileSnapBTitle: "Snap tile frame to bottom edge",
+      autoTileBtn: (n) => n > 0 ? `🧩 Auto-Tile All (${n} ${n === 1 ? "tile" : "tiles"})` : "🧩 Auto-Tile All",
+      autoTileBtnTitle: "Automatically generate all remaining masked areas tile-by-tile at full 1:1 resolution",
+      tileInfoEmpty: "Load an image to position a 1:1 tile window.",
+      tileInfoActive: (mw, mh, t, cnt) => `Master ${mw}×${mh} → Tile ${t.w}×${t.h} @ (${t.x},${t.y}) · 1:1 px` + (cnt > 1 ? ` · Full mask needs ${cnt} tiles` : ""),
+      tileTargetSize: (tw, th, mw, mh) => `Tile 1:1: ${tw} × ${th} px (Master: ${mw} × ${mh} px)`,
+      btnRunTile: (w, h) => `✨ Run Tile (${w}×${h})`,
+      tileRunning: (k, n, sz, seed, s) => `Auto-Tile ${k}/${n} (${sz}, seed ${seed})… ${s} s`,
+      tileDoneInfo: (n, s, mw, mh) => `Auto-Tile finished (${n} ${n === 1 ? "tile" : "tiles"} in ${s} s) → Master ${mw}×${mh}.`,
+      tileAborted: (done, total) => done > 0 ? `Cancelled after ${done}/${total} tiles (completed tiles kept on canvas).` : "Cancelled.",
+      errNoMaskTile: "Paint a mask or add an outpaint border first.",
+      tileRemainingInfo: "Tile applied to base — remaining mask preserved and frame snapped to next region.",
       promptEditLabel: "Instruction / Prompt",
       promptOutpaintLabel: "Scene / Instruction (optional)",
       promptEditPh: "e.g. Place a realistic black crow perched on the masked shoulder…",
@@ -846,6 +983,14 @@
       toolBrushTitle: "Pinsel (Taste B)",
       toolEraser: "🧽 Radieren",
       toolEraserTitle: "Radiergummi (Taste E)",
+      toolRect: "▭ Rechteck",
+      toolRectTitle: "Rechteck-Maske (Taste R) · Shift = Quadrat · Alt = Radieren",
+      toolEllipse: "◯ Ellipse",
+      toolEllipseTitle: "Ellipsen-Maske (Taste O) · Shift = Kreis · Alt = Radieren",
+      toolFrame: "⤢ Rahmen",
+      toolFrameTitle: "Tile-Fenster-Werkzeug (Taste F) · Ziehen zum Verschieben oder Neuaufziehen",
+      brushSoft: "☁ Weich",
+      brushSoftTitle: "Weiche Pinselkante ein/aus",
       brushSizeTitle: "Pinselgröße ([ / ] oder Alt+Mausrad)",
       undoTitle: "Rückgängig (Ctrl+Z)",
       redoTitle: "Wiederholen (Ctrl+Shift+Z)",
@@ -898,6 +1043,33 @@
       outpaintInfoEmpty: "Wähle ein Seitenverhältnis oder trage Pixel pro Seite ein.",
       outpaintInfoActive: (sw, sh, w, h, p, ov) => `Original ${sw}×${sh} → Erweitert ${w}×${h} (L+${p.l} R+${p.r} O+${p.t} U+${p.b}, Overlap ${ov}px).`,
       outpaintInfoOrig: (sw, sh) => `Original ${sw}×${sh}. Wähle ein Seitenverhältnis oder trage Pixel pro Seite ein.`,
+      quickExpandStepTitle: "Schnellerweiterung in Pixeln",
+      expandLTitle: "Canvas nach links erweitern",
+      expandRTitle: "Canvas nach rechts erweitern",
+      expandTTitle: "Canvas nach oben erweitern",
+      expandBTitle: "Canvas nach unten erweitern",
+      tileSectionTitle: "Tile-Fenster · Hi-Res Crop",
+      lblTileWindow: "1:1 Tile-Fenster (kein Herunterskalieren)",
+      lblTileBudget: "Max. Tile-Budget",
+      tileSnapMask: "🎯 Auf Maske",
+      tileSnapMaskTitle: "Tile-Fenster automatisch über Maske/Rand inkl. Kontext platzieren",
+      tileCropCanvas: "✂ Zuschneiden",
+      tileCropCanvasTitle: "Master-Canvas auf das aktuelle Tile-Fenster zuschneiden",
+      tileSnapLTitle: "Tile-Fenster an linken Rand setzen",
+      tileSnapRTitle: "Tile-Fenster an rechten Rand setzen",
+      tileSnapTTitle: "Tile-Fenster an oberen Rand setzen",
+      tileSnapBTitle: "Tile-Fenster an unteren Rand setzen",
+      autoTileBtn: (n) => n > 0 ? `🧩 Auto-Tile Alle (${n} ${n === 1 ? "Tile" : "Tiles"})` : "🧩 Auto-Tile Alle",
+      autoTileBtnTitle: "Alle verbleibenden Maskenbereiche nacheinander in voller 1:1-Auflösung generieren",
+      tileInfoEmpty: "Lade ein Bild, um ein 1:1 Tile-Fenster zu platzieren.",
+      tileInfoActive: (mw, mh, t, cnt) => `Master ${mw}×${mh} → Tile ${t.w}×${t.h} @ (${t.x},${t.y}) · 1:1 px` + (cnt > 1 ? ` · Komplette Maske: ${cnt} Tiles` : ""),
+      tileTargetSize: (tw, th, mw, mh) => `Tile 1:1: ${tw} × ${th} px (Master: ${mw} × ${mh} px)`,
+      btnRunTile: (w, h) => `✨ Tile starten (${w}×${h})`,
+      tileRunning: (k, n, sz, seed, s) => `Auto-Tile ${k}/${n} (${sz}, Seed ${seed})… ${s} s`,
+      tileDoneInfo: (n, s, mw, mh) => `Auto-Tile fertig (${n} ${n === 1 ? "Tile" : "Tiles"} in ${s} s) → Master ${mw}×${mh}.`,
+      tileAborted: (done, total) => done > 0 ? `Abgebrochen nach ${done}/${total} Tiles (fertige Tiles bleiben erhalten).` : "Abgebrochen.",
+      errNoMaskTile: "Bitte zuerst eine Maske malen oder einen Outpaint-Rand anlegen.",
+      tileRemainingInfo: "Tile auf Basis übernommen — restliche Maske bleibt erhalten, Rahmen auf nächsten Bereich gesetzt.",
       promptEditLabel: "Anweisung / Prompt",
       promptOutpaintLabel: "Szene / Anweisung (optional)",
       promptEditPh: "z. B. Setze eine realistische schwarze Krähe auf die markierte Schulter…",
@@ -986,11 +1158,19 @@
     hasImage: false,
     tool: "brush",
     brushSize: 44,
+    brushSoft: false,
     showMask: true,
     mode: "orig_plus_mask",
     nVariants: 1,
     drawing: false,
     lastPt: null,
+    shapeDrag: null,
+    tileEnabled: false,
+    tileBudget: 1048576,
+    tile: null,
+    tileDrag: null,
+    frameDrawDrag: null,
+    autoTilePlanCount: 0,
     undoStack: [],
     redoStack: [],
     extraRefs: [],
@@ -1021,6 +1201,8 @@
   const resultCtx = resultCanvas.getContext("2d");
   const maskCanvas = document.createElement("canvas");
   const maskCtx = maskCanvas.getContext("2d");
+  const maskTintCanvas = document.createElement("canvas");
+  const maskTintCtx = maskTintCanvas.getContext("2d");
   const compCanvas = document.createElement("canvas");
   const compCtx = compCanvas.getContext("2d");
 
@@ -1062,6 +1244,14 @@
     $("toolBrush").title = t.toolBrushTitle;
     $("toolEraser").textContent = t.toolEraser;
     $("toolEraser").title = t.toolEraserTitle;
+    $("toolRect").textContent = t.toolRect;
+    $("toolRect").title = t.toolRectTitle;
+    $("toolEllipse").textContent = t.toolEllipse;
+    $("toolEllipse").title = t.toolEllipseTitle;
+    $("toolFrame").textContent = t.toolFrame;
+    $("toolFrame").title = t.toolFrameTitle;
+    $("brushSoftBtn").textContent = t.brushSoft;
+    $("brushSoftBtn").title = t.brushSoftTitle;
     $("brushSizeWrap").title = t.brushSizeTitle;
     $("undoBtn").title = t.undoTitle;
     $("redoBtn").title = t.redoTitle;
@@ -1116,7 +1306,26 @@
     $("optFillGray").textContent = t.optFillGray;
     $("optFillBlack").textContent = t.optFillBlack;
     $("optFillEdge").textContent = t.optFillEdge;
+    $("quickExpandStep").title = t.quickExpandStepTitle;
+    $("btnExpandL").title = t.expandLTitle;
+    $("btnExpandR").title = t.expandRTitle;
+    $("btnExpandT").title = t.expandTTitle;
+    $("btnExpandB").title = t.expandBTitle;
     updateOutpaintInfoText();
+
+    $("tileSectionTitle").textContent = t.tileSectionTitle;
+    $("lblTileWindow").textContent = t.lblTileWindow;
+    $("lblTileBudget").textContent = t.lblTileBudget;
+    $("tileSnapMaskBtn").textContent = t.tileSnapMask;
+    $("tileSnapMaskBtn").title = t.tileSnapMaskTitle;
+    $("tileCropCanvasBtn").textContent = t.tileCropCanvas;
+    $("tileCropCanvasBtn").title = t.tileCropCanvasTitle;
+    $("tileSnapL").title = t.tileSnapLTitle;
+    $("tileSnapR").title = t.tileSnapRTitle;
+    $("tileSnapT").title = t.tileSnapTTitle;
+    $("tileSnapB").title = t.tileSnapBTitle;
+    $("autoTileBtn").title = t.autoTileBtnTitle;
+    updateTileUI();
 
     $("lblAutoPrefix").textContent = t.lblAutoPrefix;
     updateModeTexts();
@@ -1266,7 +1475,11 @@
     box.classList.add("visible");
   }
   function snap32(v) { return Math.min(4096, Math.max(32, Math.round(v / 32) * 32)); }
+  function floor32(v) { return Math.min(4096, Math.max(32, Math.floor(v / 32) * 32)); }
   function hasOutpaintPad() { return state.pad.l > 0 || state.pad.r > 0 || state.pad.t > 0 || state.pad.b > 0; }
+  function isTileActive() {
+    return state.view === "edit" && state.hasImage && state.tileEnabled && state.mode !== "full_edit" && !!state.tile;
+  }
 
   // --- View Switcher ---
   function setView(view) {
@@ -1308,6 +1521,7 @@
       return { w, h };
     }
     if (!state.hasImage) return { w: 1024, h: 1024 };
+    if (isTileActive()) return { w: state.tile.w, h: state.tile.h };
     if (preset === "native") {
       let w = snap32(state.imgW), h = snap32(state.imgH);
       while (w * h > 4718592) { w = snap32(w * 0.9); h = snap32(h * 0.9); }
@@ -1322,8 +1536,12 @@
   function updateSizeHint() {
     const { w, h } = resolveOutputSize();
     $("genSizeHint").textContent = `${w} × ${h} px`;
-    $("resolvedSizeHint").textContent = T().targetSize(w, h);
-    $("quickSizeBadge").textContent = `${w}×${h}`;
+    const tileOn = isTileActive();
+    $("sizePreset").disabled = tileOn;
+    $("resolvedSizeHint").textContent = tileOn
+      ? T().tileTargetSize(w, h, state.imgW, state.imgH)
+      : T().targetSize(w, h);
+    $("quickSizeBadge").textContent = tileOn ? `${w}×${h} (1:1)` : `${w}×${h}`;
   }
 
   // --- LoRA Management ---
@@ -1455,11 +1673,396 @@
   }
 
   // --- Canvas & Outpaint helpers ---
-  function maskHasPaint() {
+  function maskHasPaint(rect = null) {
     if (!state.hasImage) return false;
-    const data = maskCtx.getImageData(0, 0, state.imgW, state.imgH).data;
+    const x = rect ? Math.max(0, Math.floor(rect.x)) : 0;
+    const y = rect ? Math.max(0, Math.floor(rect.y)) : 0;
+    const w = rect ? Math.min(state.imgW - x, Math.ceil(rect.w)) : state.imgW;
+    const h = rect ? Math.min(state.imgH - y, Math.ceil(rect.h)) : state.imgH;
+    if (w <= 0 || h <= 0) return false;
+    const data = maskCtx.getImageData(x, y, w, h).data;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 10) return true;
     return false;
+  }
+
+  function getMaskBBox() {
+    if (!state.hasImage) return null;
+    const W = state.imgW, H = state.imgH;
+    const data = maskCtx.getImageData(0, 0, W, H).data;
+    let minX = W, minY = H, maxX = -1, maxY = -1;
+    const step = W * H > 2000000 ? 2 : 1;
+    for (let y = 0; y < H; y += step) {
+      const rowOff = y * W * 4;
+      for (let x = 0; x < W; x += step) {
+        if (data[rowOff + x * 4 + 3] > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX) return null;
+    return { x: minX, y: minY, w: Math.min(W - minX, maxX - minX + step), h: Math.min(H - minY, maxY - minY + step) };
+  }
+
+  function clampTileRect(rect, anchor = "any") {
+    const W = state.imgW, H = state.imgH;
+    if (!W || !H) return null;
+    const maxW = W >= 32 ? Math.floor(W / 32) * 32 : W;
+    const maxH = H >= 32 ? Math.floor(H / 32) * 32 : H;
+    const minW = Math.min(256, maxW);
+    const minH = Math.min(256, maxH);
+    const budget = Math.max(minW * minH, state.tileBudget || 1048576);
+
+    let w = W >= 32 ? Math.round((rect.w || maxW) / 32) * 32 : W;
+    let h = H >= 32 ? Math.round((rect.h || maxH) / 32) * 32 : H;
+    w = Math.min(maxW, Math.max(minW, w));
+    h = Math.min(maxH, Math.max(minH, h));
+
+    if (w * h > budget) {
+      if (anchor === "w" || anchor === "e") {
+        h = Math.max(minH, Math.min(maxH, floor32(budget / w)));
+        if (w * h > budget) w = Math.max(minW, Math.min(maxW, floor32(budget / h)));
+      } else if (anchor === "n" || anchor === "s") {
+        w = Math.max(minW, Math.min(maxW, floor32(budget / h)));
+        if (w * h > budget) h = Math.max(minH, Math.min(maxH, floor32(budget / w)));
+      } else {
+        const s = Math.sqrt(budget / (w * h));
+        w = Math.max(minW, Math.min(maxW, floor32(w * s)));
+        h = Math.max(minH, Math.min(maxH, floor32(h * s)));
+        while (w * h > budget && (w > minW || h > minH)) {
+          if (w >= h && w > minW) w = Math.max(minW, w - 32);
+          else if (h > minH) h = Math.max(minH, h - 32);
+          else break;
+        }
+      }
+    }
+
+    let x = Math.round(rect.x || 0);
+    let y = Math.round(rect.y || 0);
+    if (anchor === "w" || anchor === "nw" || anchor === "sw") {
+      x = Math.round((rect.x + rect.w) - w);
+    }
+    if (anchor === "n" || anchor === "nw" || anchor === "ne") {
+      y = Math.round((rect.y + rect.h) - h);
+    }
+    x = Math.max(0, Math.min(W - w, x));
+    y = Math.max(0, Math.min(H - h, y));
+    return { x, y, w, h };
+  }
+
+  function defaultTileDimsForCanvas() {
+    const W = state.imgW, H = state.imgH;
+    const budget = state.tileBudget || 1048576;
+    if (W * H <= budget) {
+      // Offer a comfortably visible ~75% frame on smaller canvases for hi-res detail crops
+      const tw = Math.min(W, Math.max(256, floor32(W * 0.75)));
+      const th = Math.min(H, Math.max(256, floor32(H * 0.75)));
+      return { w: tw, h: th };
+    }
+    const side = floor32(Math.sqrt(budget));
+    const tw = Math.min(W >= 32 ? Math.floor(W / 32) * 32 : W, side);
+    const th = Math.min(H >= 32 ? Math.floor(H / 32) * 32 : H, floor32(budget / Math.max(32, tw)));
+    return { w: tw, h: th };
+  }
+
+  function snapTileToEdge(dir) {
+    if (!state.hasImage) return;
+    const W = state.imgW, H = state.imgH;
+    const budget = state.tileBudget || 1048576;
+    let w, h;
+    if (dir === "l" || dir === "r") {
+      h = Math.min(H >= 32 ? Math.floor(H / 32) * 32 : H, floor32(Math.sqrt(budget * 1.35)));
+      w = Math.min(W >= 32 ? Math.floor(W / 32) * 32 : W, floor32(budget / Math.max(32, h)));
+    } else if (dir === "t" || dir === "b") {
+      w = Math.min(W >= 32 ? Math.floor(W / 32) * 32 : W, floor32(Math.sqrt(budget * 1.35)));
+      h = Math.min(H >= 32 ? Math.floor(H / 32) * 32 : H, floor32(budget / Math.max(32, w)));
+    } else {
+      const d = defaultTileDimsForCanvas();
+      w = d.w; h = d.h;
+    }
+    let x = Math.round((W - w) / 2);
+    let y = Math.round((H - h) / 2);
+    if (dir === "l") x = 0;
+    else if (dir === "r") x = W - w;
+    else if (dir === "t") y = 0;
+    else if (dir === "b") y = H - h;
+    state.tile = clampTileRect({ x, y, w, h }, "any");
+    redrawOverlay();
+    updateTileUI();
+    updateSizeHint();
+    updateToolbarButtons();
+  }
+
+  function snapTileToMaskOrBorder(preferDir = null) {
+    if (!state.hasImage) return;
+    if (preferDir) { snapTileToEdge(preferDir); return; }
+    const W = state.imgW, H = state.imgH;
+    const budget = state.tileBudget || 1048576;
+    const bbox = getMaskBBox();
+    if (!bbox) {
+      snapTileToEdge("center");
+      return;
+    }
+    // Check if the mask bbox fits inside a single tile with generous context
+    const padX = Math.max(96, Math.round(bbox.w * 0.45));
+    const padY = Math.max(96, Math.round(bbox.h * 0.45));
+    let targetW = Math.min(W, Math.max(256, snap32(bbox.w + padX * 2)));
+    let targetH = Math.min(H, Math.max(256, snap32(bbox.h + padY * 2)));
+    if (bbox.w * bbox.h <= budget * 0.85) {
+      if (targetW * targetH > budget) {
+        const s = Math.sqrt(budget / (targetW * targetH));
+        targetW = Math.max(Math.min(W, snap32(bbox.w)), floor32(targetW * s));
+        targetH = Math.max(Math.min(H, snap32(bbox.h)), floor32(targetH * s));
+      }
+      const cx = bbox.x + bbox.w / 2;
+      const cy = bbox.y + bbox.h / 2;
+      state.tile = clampTileRect({ x: cx - targetW / 2, y: cy - targetH / 2, w: targetW, h: targetH }, "any");
+    } else {
+      // Mask spans wider than 1 tile: use first planned auto-tile (which maximizes context + border)
+      const tiles = planAutoTiles(maskCanvas, W, H, budget);
+      if (tiles.length) state.tile = clampTileRect(tiles[0], "any");
+      else snapTileToEdge("center");
+    }
+    redrawOverlay();
+    updateTileUI();
+    updateSizeHint();
+    updateToolbarButtons();
+  }
+
+  function planAutoTiles(maskSrc, W, H, budget) {
+    if (!W || !H) return [];
+    const cell = 32;
+    const cols = Math.ceil(W / cell);
+    const rows = Math.ceil(H / cell);
+    const data = maskSrc.getContext("2d").getImageData(0, 0, W, H).data;
+    const rem = new Uint8Array(rows * cols);
+    let totalDirty = 0;
+    for (let r = 0; r < rows; r++) {
+      const y0 = r * cell, y1 = Math.min(H, y0 + cell);
+      for (let c = 0; c < cols; c++) {
+        const x0 = c * cell, x1 = Math.min(W, x0 + cell);
+        let dirty = false;
+        for (let y = y0; y < y1 && !dirty; y += 2) {
+          const rowOff = y * W * 4;
+          for (let x = x0; x < x1; x += 2) {
+            if (data[rowOff + x * 4 + 3] > 16) { dirty = true; break; }
+          }
+        }
+        if (dirty) { rem[r * cols + c] = 1; totalDirty++; }
+      }
+    }
+    if (!totalDirty) return [];
+
+    const maxW = W >= 32 ? Math.floor(W / 32) * 32 : W;
+    const maxH = H >= 32 ? Math.floor(H / 32) * 32 : H;
+    const tiles = [];
+
+    for (let iter = 0; iter < 24; iter++) {
+      let cMin = cols, cMax = -1, rMin = rows, rMax = -1, remCnt = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (rem[r * cols + c]) {
+            remCnt++;
+            if (c < cMin) cMin = c;
+            if (c > cMax) cMax = c;
+            if (r < rMin) rMin = r;
+            if (r > rMax) rMax = r;
+          }
+        }
+      }
+      if (!remCnt) break;
+
+      const remW = Math.min(maxW, (cMax - cMin + 1) * cell);
+      const remH = Math.min(maxH, (rMax - rMin + 1) * cell);
+
+      // Case A: All remaining dirty cells fit in one tile
+      if (remW * remH <= budget) {
+        let tw, th;
+        const maxSide = floor32(Math.sqrt(budget));
+        if (remH >= maxSide * 0.75) {
+          th = Math.min(maxH, Math.max(remH, maxSide));
+          tw = Math.min(maxW, Math.max(remW, floor32(budget / Math.max(32, th))));
+        } else if (remW >= maxSide * 0.75) {
+          tw = Math.min(maxW, Math.max(remW, maxSide));
+          th = Math.min(maxH, Math.max(remH, floor32(budget / Math.max(32, tw))));
+        } else {
+          tw = Math.min(maxW, Math.max(remW, Math.min(maxSide, snap32(remW * 2))));
+          th = Math.min(maxH, Math.max(remH, Math.min(maxSide, snap32(remH * 2))));
+        }
+        while (tw * th > budget) {
+          if (tw - 32 >= remW && (tw >= th || th - 32 < remH)) tw -= 32;
+          else if (th - 32 >= remH) th -= 32;
+          else break;
+        }
+        const cx = ((cMin + cMax + 1) * cell) / 2;
+        const cy = ((rMin + rMax + 1) * cell) / 2;
+        let tx = Math.max(0, Math.min(W - tw, Math.round((cx - tw / 2) / cell) * cell));
+        let ty = Math.max(0, Math.min(H - th, Math.round((cy - th / 2) / cell) * cell));
+        // Ensure entire remaining bbox is inside [tx, tx+tw] x [ty, ty+th]
+        if (tx > cMin * cell) tx = Math.max(0, cMin * cell);
+        if (ty > rMin * cell) ty = Math.max(0, rMin * cell);
+        if (tx + tw < Math.min(W, (cMax + 1) * cell)) tx = Math.max(0, Math.min(W - tw, Math.min(W, (cMax + 1) * cell) - tw));
+        if (ty + th < Math.min(H, (rMax + 1) * cell)) ty = Math.max(0, Math.min(H - th, Math.min(H, (rMax + 1) * cell) - th));
+        tiles.push({ x: tx, y: ty, w: tw, h: th });
+        break;
+      }
+
+      // Case B: Pick a frontier cell (dirty cell adjacent to clean context) and optimize tile placement
+      let seedR = -1, seedC = -1;
+      for (let r = rMin; r <= rMax && seedR < 0; r++) {
+        for (let c = cMin; c <= cMax; c++) {
+          if (!rem[r * cols + c]) continue;
+          const adjClean = (r > 0 && !rem[(r - 1) * cols + c]) ||
+            (r < rows - 1 && !rem[(r + 1) * cols + c]) ||
+            (c > 0 && !rem[r * cols + (c - 1)]) ||
+            (c < cols - 1 && !rem[r * cols + (c + 1)]);
+          if (adjClean) { seedR = r; seedC = c; break; }
+        }
+      }
+      if (seedR < 0) {
+        outer: for (let r = rMin; r <= rMax; r++) {
+          for (let c = cMin; c <= cMax; c++) {
+            if (rem[r * cols + c]) { seedR = r; seedC = c; break outer; }
+          }
+        }
+      }
+
+      // Shape tile to span full height/width cleanly when aspect stays <= 1.65:1
+      let tw, th;
+      const fitWForFullH = Math.min(maxW, floor32(budget / Math.max(32, remH)));
+      const fitHForFullW = Math.min(maxH, floor32(budget / Math.max(32, remW)));
+      if (remH <= maxH && fitWForFullH >= 384 && Math.max(fitWForFullH / remH, remH / fitWForFullH) <= 1.65) {
+        th = remH; tw = fitWForFullH;
+      } else if (remW <= maxW && fitHForFullW >= 384 && Math.max(remW / fitHForFullW, fitHForFullW / remW) <= 1.65) {
+        tw = remW; th = fitHForFullW;
+      } else {
+        tw = Math.min(maxW, floor32(Math.sqrt(budget)));
+        th = Math.min(maxH, floor32(budget / Math.max(32, tw)));
+      }
+      const tc = Math.max(1, Math.floor(tw / cell));
+      const tr = Math.max(1, Math.floor(th / cell));
+      const maxC0 = Math.max(0, Math.floor((W - tw) / cell));
+      const maxR0 = Math.max(0, Math.floor((H - th) / cell));
+
+      // Evaluate candidate placements covering (seedR, seedC)
+      const cStart = Math.max(0, seedC - tc + 1);
+      const cEnd = Math.min(maxC0, seedC);
+      const rStart = Math.max(0, seedR - tr + 1);
+      const rEnd = Math.min(maxR0, seedR);
+      const cStep = Math.max(1, Math.floor((cEnd - cStart + 1) / 8));
+      const rStep = Math.max(1, Math.floor((rEnd - rStart + 1) / 8));
+
+      let bestScore = -1e9, bestC = cStart, bestR = rStart;
+      const totalCells = tc * tr;
+      const evalPos = (c0, r0) => {
+        let dirtyCnt = 0;
+        for (let r = r0; r < r0 + tr && r < rows; r++) {
+          const base = r * cols;
+          for (let c = c0; c < c0 + tc && c < cols; c++) {
+            if (rem[base + c]) dirtyCnt++;
+          }
+        }
+        if (dirtyCnt === 0) return -1e9;
+        const frac = dirtyCnt / totalCells;
+        const contextPenalty = frac > 0.78 ? (frac - 0.78) * 2.2 : 0;
+        return dirtyCnt * (1.15 - Math.abs(frac - 0.55) * 0.8 - contextPenalty);
+      };
+
+      const cCandidates = new Set([cStart, cEnd, 0, maxC0]);
+      for (let c = cStart; c <= cEnd; c += cStep) cCandidates.add(c);
+      const rCandidates = new Set([rStart, rEnd, 0, maxR0]);
+      for (let r = rStart; r <= rEnd; r += rStep) rCandidates.add(r);
+
+      for (const r0 of rCandidates) {
+        if (r0 < 0 || r0 > maxR0) continue;
+        for (const c0 of cCandidates) {
+          if (c0 < 0 || c0 > maxC0) continue;
+          const sc = evalPos(c0, r0);
+          if (sc > bestScore) { bestScore = sc; bestC = c0; bestR = r0; }
+        }
+      }
+
+      const tx = Math.min(W - tw, bestC * cell);
+      const ty = Math.min(H - th, bestR * cell);
+      tiles.push({ x: tx, y: ty, w: tw, h: th });
+
+      let cleared = 0;
+      for (let r = bestR; r < bestR + tr && r < rows; r++) {
+        for (let c = bestC; c < bestC + tc && c < cols; c++) {
+          if (rem[r * cols + c]) { rem[r * cols + c] = 0; cleared++; }
+        }
+      }
+      if (!cleared) break;
+    }
+    return tiles;
+  }
+
+  function updateTileFrameOverlay() {
+    const frame = $("tileFrame");
+    if (!isTileActive() || state.showingResult) {
+      frame.classList.remove("visible");
+      return;
+    }
+    const t = state.tile;
+    frame.style.left = (t.x / state.imgW * 100) + "%";
+    frame.style.top = (t.y / state.imgH * 100) + "%";
+    frame.style.width = (t.w / state.imgW * 100) + "%";
+    frame.style.height = (t.h / state.imgH * 100) + "%";
+    frame.classList.toggle("frame-tool", state.tool === "frame");
+    $("tileBarLabel").textContent = `⤢ ${t.w}×${t.h} · 1:1`;
+    frame.classList.add("visible");
+  }
+
+  function updateTileUI() {
+    const t = T();
+    $("tileWindowCheck").checked = state.tileEnabled;
+    $("tileWindowSection").classList.toggle("hidden", state.mode === "full_edit");
+    $("tileWindowBody").classList.toggle("hidden", !state.tileEnabled);
+    if (!state.hasImage || !state.tileEnabled || !state.tile) {
+      $("tileBadge").textContent = "";
+      $("tileInfoHint").textContent = t.tileInfoEmpty;
+      $("autoTileBtn").textContent = t.autoTileBtn(0);
+      $("autoTileBtn").disabled = true;
+      state.autoTilePlanCount = 0;
+      return;
+    }
+    const plan = planAutoTiles(maskCanvas, state.imgW, state.imgH, state.tileBudget);
+    state.autoTilePlanCount = plan.length;
+    $("tileBadge").textContent = `${state.tile.w}×${state.tile.h}`;
+    $("tileInfoHint").textContent = t.tileInfoActive(state.imgW, state.imgH, state.tile, plan.length);
+    $("autoTileBtn").textContent = t.autoTileBtn(plan.length);
+    $("autoTileBtn").disabled = plan.length === 0 || !!state.abortCtrl;
+    $("tileCropCanvasBtn").disabled = !state.hasImage || !!state.abortCtrl;
+  }
+
+  function setTileEnabled(enabled, preferDir = null) {
+    state.tileEnabled = !!enabled;
+    $("tileWindowCheck").checked = state.tileEnabled;
+    if (state.tileEnabled && state.hasImage) {
+      if (!state.tile || preferDir) snapTileToMaskOrBorder(preferDir);
+      else state.tile = clampTileRect(state.tile, "any");
+    }
+    redrawOverlay();
+    updateTileUI();
+    updateSizeHint();
+    updateToolbarButtons();
+  }
+
+  function cropMasterToTile() {
+    if (!state.hasImage || !state.tile) return;
+    const t = state.tile;
+    const cropped = document.createElement("canvas");
+    cropped.width = t.w; cropped.height = t.h;
+    cropped.getContext("2d").drawImage(baseCanvas, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
+    const im = new Image();
+    im.onload = () => {
+      state.tileEnabled = false;
+      state.tile = null;
+      loadImageObj(im);
+    };
+    im.src = cropped.toDataURL("image/png");
   }
 
   function applyTransform() {
@@ -1495,18 +2098,94 @@
     box.style.height = Math.round(state.imgH * scale) + "px";
     applyTransform();
     updateOutpaintFrameOverlay();
+    updateTileFrameOverlay();
+  }
+
+  function getNormalizedShapeRect(sd) {
+    let x0 = sd.x0, y0 = sd.y0, x1 = sd.x1, y1 = sd.y1;
+    if (sd.square) {
+      const dx = x1 - x0, dy = y1 - y0;
+      const side = Math.max(Math.abs(dx), Math.abs(dy));
+      x1 = x0 + (dx < 0 ? -side : side);
+      y1 = y0 + (dy < 0 ? -side : side);
+    }
+    return {
+      x: Math.min(x0, x1),
+      y: Math.min(y0, y1),
+      w: Math.abs(x1 - x0),
+      h: Math.abs(y1 - y0),
+    };
   }
 
   function redrawOverlay() {
     overlayCtx.clearRect(0, 0, state.imgW, state.imgH);
-    if (!state.hasImage || !state.showMask || state.showingResult) return;
-    overlayCtx.save();
-    overlayCtx.drawImage(maskCanvas, 0, 0);
-    overlayCtx.globalCompositeOperation = "source-in";
-    overlayCtx.fillStyle = "rgba(255, 68, 92, 0.48)";
-    overlayCtx.fillRect(0, 0, state.imgW, state.imgH);
-    overlayCtx.restore();
+    if (!state.hasImage || state.showingResult) {
+      $("tileFrame").classList.remove("visible");
+      return;
+    }
+
+    // 1. Subtle outer dimming outside Tile-Window
+    if (isTileActive() && state.tile) {
+      const t = state.tile;
+      overlayCtx.save();
+      overlayCtx.fillStyle = "rgba(8, 10, 16, 0.44)";
+      overlayCtx.beginPath();
+      overlayCtx.rect(0, 0, state.imgW, state.imgH);
+      overlayCtx.rect(t.x, t.y, t.w, t.h);
+      overlayCtx.fill("evenodd");
+      overlayCtx.restore();
+    }
+
+    // 2. Red mask overlay (via reusable tint canvas so it doesn't clobber scrim)
+    if (state.showMask) {
+      maskTintCtx.clearRect(0, 0, state.imgW, state.imgH);
+      maskTintCtx.save();
+      maskTintCtx.drawImage(maskCanvas, 0, 0);
+      maskTintCtx.globalCompositeOperation = "source-in";
+      maskTintCtx.fillStyle = "rgba(255, 68, 92, 0.48)";
+      maskTintCtx.fillRect(0, 0, state.imgW, state.imgH);
+      maskTintCtx.restore();
+      overlayCtx.drawImage(maskTintCanvas, 0, 0);
+    }
+
+    // 3. Live Rect / Ellipse shape preview
+    if (state.shapeDrag) {
+      const r = getNormalizedShapeRect(state.shapeDrag);
+      const lw = Math.max(1.5, state.imgW / 450);
+      overlayCtx.save();
+      overlayCtx.fillStyle = state.shapeDrag.erase ? "rgba(108, 229, 255, 0.25)" : "rgba(255, 68, 92, 0.38)";
+      overlayCtx.strokeStyle = state.shapeDrag.erase ? "#6ce5ff" : "#ffffff";
+      overlayCtx.lineWidth = lw;
+      overlayCtx.setLineDash([lw * 4, lw * 3]);
+      overlayCtx.beginPath();
+      if (state.tool === "ellipse") {
+        overlayCtx.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(0.5, r.w / 2), Math.max(0.5, r.h / 2), 0, 0, Math.PI * 2);
+      } else {
+        overlayCtx.rect(r.x, r.y, r.w, r.h);
+      }
+      overlayCtx.fill();
+      overlayCtx.stroke();
+      overlayCtx.restore();
+    }
+
+    // 4. Live new frame draw preview
+    if (state.frameDrawDrag) {
+      const fd = state.frameDrawDrag;
+      const x = Math.min(fd.x0, fd.x1), y = Math.min(fd.y0, fd.y1);
+      const w = Math.abs(fd.x1 - fd.x0), h = Math.abs(fd.y1 - fd.y0);
+      const lw = Math.max(2, state.imgW / 400);
+      overlayCtx.save();
+      overlayCtx.strokeStyle = "#839eff";
+      overlayCtx.fillStyle = "rgba(108, 140, 255, 0.16)";
+      overlayCtx.lineWidth = lw;
+      overlayCtx.setLineDash([lw * 4, lw * 3]);
+      overlayCtx.fillRect(x, y, w, h);
+      overlayCtx.strokeRect(x, y, w, h);
+      overlayCtx.restore();
+    }
+
     updateOutpaintFrameOverlay();
+    updateTileFrameOverlay();
   }
 
   function pushUndo() {
@@ -1538,6 +2217,7 @@
     $("viewModeBtn").textContent = state.showingResult ? t.viewOriginal : t.viewResult;
 
     if (state.view === "generate") $("runBtn").textContent = t.btnRunGen;
+    else if (isTileActive()) $("runBtn").textContent = t.btnRunTile(state.tile.w, state.tile.h);
     else if (state.mode === "outpaint" && hasOutpaintPad()) $("runBtn").textContent = t.btnRunOutpaint;
     else $("runBtn").textContent = t.btnRunEdit;
   }
@@ -1560,7 +2240,7 @@
     return `rgb(${Math.round(r / cnt)}, ${Math.round(g / cnt)}, ${Math.round(b / cnt)})`;
   }
 
-  function rebuildWorkingCanvasFromSource() {
+  function rebuildWorkingCanvasFromSource(opts = {}) {
     if (!state.sourceImg) return;
     const { l, r, t, b } = state.pad;
     const W = state.srcW + l + r;
@@ -1570,7 +2250,7 @@
     state.undoStack = []; state.redoStack = [];
     state.showingResult = false; state.compareMode = false;
 
-    for (const c of [baseCanvas, overlayCanvas, resultCanvas, maskCanvas]) { c.width = W; c.height = H; }
+    for (const c of [baseCanvas, overlayCanvas, resultCanvas, maskCanvas, maskTintCanvas]) { c.width = W; c.height = H; }
 
     const fillMode = $("outpaintFill").value;
     baseCtx.clearRect(0, 0, W, H);
@@ -1622,7 +2302,21 @@
       const keepB = H - (b > 0 ? b + ov : 0);
       if (keepR > keepL && keepB > keepT) maskCtx.clearRect(keepL, keepT, keepR - keepL, keepB - keepT);
     }
+    if (opts.preserveMaskCanvas) {
+      maskCtx.clearRect(0, 0, W, H);
+      maskCtx.drawImage(opts.preserveMaskCanvas, 0, 0, W, H);
+    }
     updateOutpaintInfoText();
+
+    // Auto-enable Tile-Window when outpainting grows master beyond the tile budget
+    if (hasOutpaintPad() && W * H > state.tileBudget && state.mode !== "full_edit") {
+      state.tileEnabled = true;
+    }
+    if (state.tileEnabled && state.mode !== "full_edit") {
+      snapTileToMaskOrBorder(opts.preferTileDir || null);
+    } else if (state.tile) {
+      state.tile = clampTileRect(state.tile, "any");
+    }
 
     resultCanvas.classList.remove("visible");
     $("splitHandle").classList.remove("visible");
@@ -1632,6 +2326,7 @@
     resetView();
     updateCanvasLayout();
     redrawOverlay();
+    updateTileUI();
     updateSizeHint();
     updateToolbarButtons();
   }
@@ -1698,29 +2393,82 @@
 
   function paintSegment(a, b) {
     maskCtx.save();
-    maskCtx.lineCap = "round"; maskCtx.lineJoin = "round";
-    maskCtx.lineWidth = state.brushSize;
-    if (state.tool === "eraser") {
+    const isErase = state.tool === "eraser";
+    if (isErase) {
       maskCtx.globalCompositeOperation = "destination-out";
-      maskCtx.strokeStyle = "rgba(0,0,0,1)";
-      maskCtx.fillStyle = "rgba(0,0,0,1)";
     } else {
       maskCtx.globalCompositeOperation = "source-over";
-      maskCtx.strokeStyle = "#ffffff";
-      maskCtx.fillStyle = "#ffffff";
     }
-    maskCtx.beginPath(); maskCtx.moveTo(a.x, a.y); maskCtx.lineTo(b.x, b.y); maskCtx.stroke();
-    maskCtx.beginPath(); maskCtx.arc(b.x, b.y, state.brushSize / 2, 0, Math.PI * 2); maskCtx.fill();
+    if (state.brushSoft) {
+      const r = Math.max(2, state.brushSize / 2);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const step = Math.max(1.5, r * 0.24);
+      const steps = Math.max(1, Math.ceil(dist / step));
+      for (let i = 0; i <= steps; i++) {
+        const px = a.x + (dx * i) / steps;
+        const py = a.y + (dy * i) / steps;
+        const grad = maskCtx.createRadialGradient(px, py, r * 0.12, px, py, r);
+        const col = isErase ? "0,0,0" : "255,255,255";
+        grad.addColorStop(0, `rgba(${col}, 0.55)`);
+        grad.addColorStop(0.55, `rgba(${col}, 0.28)`);
+        grad.addColorStop(1, `rgba(${col}, 0)`);
+        maskCtx.fillStyle = grad;
+        maskCtx.beginPath();
+        maskCtx.arc(px, py, r, 0, Math.PI * 2);
+        maskCtx.fill();
+      }
+    } else {
+      maskCtx.lineCap = "round"; maskCtx.lineJoin = "round";
+      maskCtx.lineWidth = state.brushSize;
+      maskCtx.strokeStyle = isErase ? "rgba(0,0,0,1)" : "#ffffff";
+      maskCtx.fillStyle = isErase ? "rgba(0,0,0,1)" : "#ffffff";
+      maskCtx.beginPath(); maskCtx.moveTo(a.x, a.y); maskCtx.lineTo(b.x, b.y); maskCtx.stroke();
+      maskCtx.beginPath(); maskCtx.arc(b.x, b.y, state.brushSize / 2, 0, Math.PI * 2); maskCtx.fill();
+    }
     maskCtx.restore();
     redrawOverlay();
+  }
+
+  function commitShapeMask(sd) {
+    const r = getNormalizedShapeRect(sd);
+    if (r.w < 2 || r.h < 2) return;
+    pushUndo();
+    maskCtx.save();
+    maskCtx.globalCompositeOperation = sd.erase ? "destination-out" : "source-over";
+    maskCtx.fillStyle = sd.erase ? "rgba(0,0,0,1)" : "#ffffff";
+    maskCtx.beginPath();
+    if (state.tool === "ellipse") {
+      maskCtx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+    } else {
+      maskCtx.rect(r.x, r.y, r.w, r.h);
+    }
+    maskCtx.fill();
+    maskCtx.restore();
+    redrawOverlay();
+    updateTileUI();
   }
 
   const canvasBox = $("canvasBox");
   const editStage = $("editStage");
   const brushCursor = $("brushCursor");
 
+  function setTool(name) {
+    state.tool = name;
+    for (const [id, k] of [["toolBrush", "brush"], ["toolEraser", "eraser"], ["toolRect", "rect"], ["toolEllipse", "ellipse"], ["toolFrame", "frame"]]) {
+      $(id).classList.toggle("active", k === name);
+    }
+    if (name === "frame" && state.hasImage && !state.tileEnabled) {
+      setTileEnabled(true);
+    }
+    canvasBox.style.cursor = (name === "rect" || name === "ellipse" || name === "frame") ? "crosshair" : "default";
+    if (name !== "brush" && name !== "eraser") brushCursor.style.display = "none";
+    updateTileFrameOverlay();
+  }
+
   function updateCursor(e) {
-    if (state.view !== "edit" || !state.hasImage || state.showingResult || state.draggingSplit || state.spaceDown || state.panning) {
+    const isBrush = state.tool === "brush" || state.tool === "eraser";
+    if (!isBrush || state.view !== "edit" || !state.hasImage || state.showingResult || state.draggingSplit || state.tileDrag || state.spaceDown || state.panning) {
       brushCursor.style.display = "none";
       return;
     }
@@ -1751,24 +2499,95 @@
   });
   editStage.addEventListener("pointerup", () => { state.panning = false; editStage.classList.remove("dragging"); });
 
+  $("tileFrame").addEventListener("pointerdown", (e) => {
+    if (state.spaceDown || e.button !== 0 || !isTileActive() || state.showingResult) return;
+    const dir = e.target.dataset?.dir || (state.tool === "frame" ? "move" : null);
+    if (!dir) return;
+    e.stopPropagation();
+    e.preventDefault();
+    brushCursor.style.display = "none";
+    state.tileDrag = {
+      dir,
+      startPt: clientToImagePt(e),
+      startTile: { ...state.tile },
+    };
+  });
+
   canvasBox.addEventListener("pointerdown", (e) => {
     if (e.target === $("splitHandle") || state.spaceDown || e.button !== 0) return;
+    if (e.target.closest && e.target.closest("#tileFrame")) return;
     if (!state.hasImage || state.showingResult) return;
+    const pt = clientToImagePt(e);
+    if (state.tool === "frame") {
+      if (!state.tileEnabled) setTileEnabled(true);
+      state.frameDrawDrag = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y };
+      canvasBox.setPointerCapture(e.pointerId);
+      redrawOverlay();
+      return;
+    }
+    if (state.tool === "rect" || state.tool === "ellipse") {
+      state.shapeDrag = { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y, erase: e.altKey, square: e.shiftKey };
+      canvasBox.setPointerCapture(e.pointerId);
+      redrawOverlay();
+      return;
+    }
     pushUndo();
     state.drawing = true;
     canvasBox.setPointerCapture(e.pointerId);
-    const pt = clientToImagePt(e);
     state.lastPt = pt;
     paintSegment(pt, pt);
   });
   canvasBox.addEventListener("pointermove", (e) => {
     updateCursor(e);
+    if (state.frameDrawDrag) {
+      const pt = clientToImagePt(e);
+      state.frameDrawDrag.x1 = Math.max(0, Math.min(state.imgW, pt.x));
+      state.frameDrawDrag.y1 = Math.max(0, Math.min(state.imgH, pt.y));
+      redrawOverlay();
+      return;
+    }
+    if (state.shapeDrag) {
+      const pt = clientToImagePt(e);
+      state.shapeDrag.x1 = pt.x;
+      state.shapeDrag.y1 = pt.y;
+      state.shapeDrag.erase = e.altKey;
+      state.shapeDrag.square = e.shiftKey;
+      redrawOverlay();
+      return;
+    }
     if (!state.drawing) return;
     const pt = clientToImagePt(e);
     paintSegment(state.lastPt || pt, pt);
     state.lastPt = pt;
   });
-  function stopDraw() { state.drawing = false; state.lastPt = null; }
+  function stopDraw() {
+    if (state.frameDrawDrag) {
+      const fd = state.frameDrawDrag;
+      state.frameDrawDrag = null;
+      const w = Math.abs(fd.x1 - fd.x0), h = Math.abs(fd.y1 - fd.y0);
+      if (w >= 48 && h >= 48) {
+        state.tile = clampTileRect({ x: Math.min(fd.x0, fd.x1), y: Math.min(fd.y0, fd.y1), w, h }, "any");
+      } else if (state.tile) {
+        state.tile = clampTileRect({ x: fd.x0 - state.tile.w / 2, y: fd.y0 - state.tile.h / 2, w: state.tile.w, h: state.tile.h }, "any");
+      }
+      redrawOverlay();
+      updateTileUI();
+      updateSizeHint();
+      updateToolbarButtons();
+      return;
+    }
+    if (state.shapeDrag) {
+      const sd = state.shapeDrag;
+      state.shapeDrag = null;
+      commitShapeMask(sd);
+      return;
+    }
+    if (state.drawing) {
+      state.drawing = false;
+      state.lastPt = null;
+      if (state.tileEnabled) updateTileUI();
+    }
+  }
   canvasBox.addEventListener("pointerup", stopDraw);
   canvasBox.addEventListener("pointercancel", stopDraw);
   canvasBox.addEventListener("pointerleave", () => { brushCursor.style.display = "none"; });
@@ -1779,12 +2598,43 @@
     $("splitHandle").setPointerCapture(e.pointerId);
   });
   window.addEventListener("pointermove", (e) => {
+    if (state.tileDrag && state.tile) {
+      const pt = clientToImagePt(e);
+      const dx = pt.x - state.tileDrag.startPt.x;
+      const dy = pt.y - state.tileDrag.startPt.y;
+      const s = state.tileDrag.startTile;
+      const d = state.tileDrag.dir;
+      let next = { ...s };
+      if (d === "move") {
+        next.x = Math.max(0, Math.min(state.imgW - s.w, Math.round(s.x + dx)));
+        next.y = Math.max(0, Math.min(state.imgH - s.h, Math.round(s.y + dy)));
+        state.tile = next;
+      } else {
+        if (d.includes("e")) next.w = s.w + dx;
+        if (d.includes("s")) next.h = s.h + dy;
+        if (d.includes("w")) { next.x = s.x + dx; next.w = s.w - dx; }
+        if (d.includes("n")) { next.y = s.y + dy; next.h = s.h - dy; }
+        state.tile = clampTileRect(next, d);
+      }
+      redrawOverlay();
+      updateSizeHint();
+      updateToolbarButtons();
+      $("tileBadge").textContent = `${state.tile.w}×${state.tile.h}`;
+      $("tileInfoHint").textContent = T().tileInfoActive(state.imgW, state.imgH, state.tile, state.autoTilePlanCount);
+      return;
+    }
     if (!state.draggingSplit) return;
     const rect = canvasBox.getBoundingClientRect();
     state.splitPos = Math.min(0.98, Math.max(0.02, (e.clientX - rect.left) / rect.width));
     renderActiveResult();
   });
-  window.addEventListener("pointerup", () => { state.draggingSplit = false; });
+  window.addEventListener("pointerup", () => {
+    state.draggingSplit = false;
+    if (state.tileDrag) {
+      state.tileDrag = null;
+      updateTileUI();
+    }
+  });
 
   // --- Edge-clamped Pixel-Lock + optional Color-Match ---
   function drawEdgeClamped(ctx, src, w, h, pad) {
@@ -1892,8 +2742,79 @@
     fctx.putImageData(fgData, 0, 0);
   }
 
+  function cropCanvasRegion(src, rect) {
+    const c = document.createElement("canvas");
+    c.width = rect.w; c.height = rect.h;
+    c.getContext("2d").drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+    return c;
+  }
+
+  function buildTileEdgeFeatherMask(w, h, tileRect, masterW, masterH, featherPx) {
+    const f = Math.max(12, featherPx || 0);
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    const fx = Math.min(0.45, f / Math.max(1, w));
+    const fy = Math.min(0.45, f / Math.max(1, h));
+
+    const gx = ctx.createLinearGradient(0, 0, w, 0);
+    gx.addColorStop(0, tileRect.x > 0 ? "rgba(255,255,255,0)" : "rgba(255,255,255,1)");
+    gx.addColorStop(fx, "rgba(255,255,255,1)");
+    gx.addColorStop(1 - fx, "rgba(255,255,255,1)");
+    gx.addColorStop(1, tileRect.x + tileRect.w < masterW ? "rgba(255,255,255,0)" : "rgba(255,255,255,1)");
+    ctx.fillStyle = gx;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.globalCompositeOperation = "destination-in";
+    const gy = ctx.createLinearGradient(0, 0, 0, h);
+    gy.addColorStop(0, tileRect.y > 0 ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)");
+    gy.addColorStop(fy, "rgba(0,0,0,1)");
+    gy.addColorStop(1 - fy, "rgba(0,0,0,1)");
+    gy.addColorStop(1, tileRect.y + tileRect.h < masterH ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)");
+    ctx.fillStyle = gy;
+    ctx.fillRect(0, 0, w, h);
+    return c;
+  }
+
+  function compositeTileOntoCtx(targetCtx, baseSrc, maskSrc, rawTileImg, tileRect, masterW, masterH, useMaskLock) {
+    const { x, y, w, h } = tileRect;
+    const featherPx = parseInt($("featherRange").value, 10) || 0;
+    const expandPx = parseInt($("expandRange").value, 10) || 0;
+
+    const origTile = cropCanvasRegion(baseSrc, tileRect);
+    const fgTile = document.createElement("canvas");
+    fgTile.width = w; fgTile.height = h;
+    const fctx = fgTile.getContext("2d");
+    fctx.drawImage(rawTileImg, 0, 0, w, h);
+
+    let alphaMask;
+    if (useMaskLock && maskSrc) {
+      const maskTile = cropCanvasRegion(maskSrc, tileRect);
+      alphaMask = buildFeatheredMask(w, h, maskTile, expandPx, featherPx);
+    } else {
+      alphaMask = buildTileEdgeFeatherMask(w, h, tileRect, masterW, masterH, featherPx);
+    }
+
+    if ($("colorMatchCheck").checked) {
+      applySeamColorMatch(fgTile, origTile, alphaMask, (parseInt($("colorMatchRange").value, 10) || 0) / 100);
+    }
+    fctx.globalCompositeOperation = "destination-in";
+    fctx.drawImage(alphaMask, 0, 0);
+    targetCtx.drawImage(fgTile, x, y);
+  }
+
   function computeComposite(entry) {
     const raw = entry.rawImg;
+    if (entry.tileRect && entry.baseSnapshot && entry.masterW && entry.masterH) {
+      const mw = entry.masterW, mh = entry.masterH;
+      compCanvas.width = mw; compCanvas.height = mh;
+      compCtx.clearRect(0, 0, mw, mh);
+      compCtx.drawImage(entry.baseSnapshot, 0, 0, mw, mh);
+      const useLock = $("pixelLockCheck").checked && !!entry.maskSnapshot && !!entry.hadMask;
+      compositeTileOntoCtx(compCtx, entry.baseSnapshot, entry.maskSnapshot, raw, entry.tileRect, mw, mh, useLock);
+      return;
+    }
+
     const rw = raw.naturalWidth || raw.width;
     const rh = raw.naturalHeight || raw.height;
     compCanvas.width = rw; compCanvas.height = rh;
@@ -1969,6 +2890,7 @@
     resultCanvas.classList.add("visible");
     overlayCtx.clearRect(0, 0, state.imgW, state.imgH);
     $("outpaintFrame").classList.remove("visible");
+    $("tileFrame").classList.remove("visible");
   }
 
   function renderHistory() {
@@ -1986,11 +2908,11 @@
       div.className = "hist-thumb" + (idx === state.activeHistIdx ? " active" : "") + (item.fromDisk ? " disk" : "");
       div.title = `${item.mode || "gen"} · ${item.size || ""} · ${item.elapsed ? item.elapsed.toFixed(1) + "s · " : ""}${item.prompt || ""}`;
       const img = document.createElement("img");
-      img.src = item.rawUrl;
+      img.src = item.thumbUrl || item.rawUrl;
       div.appendChild(img);
       const tag = document.createElement("div");
       tag.className = "hist-tag";
-      tag.textContent = item.mode === "generate" ? "GEN" : (item.mode === "outpaint" ? "OUT" : (item.fromDisk ? "DISK" : `#${idx + 1}`));
+      tag.textContent = item.mode === "generate" ? "GEN" : (item.tileRect ? "TILE" : (item.mode === "outpaint" ? "OUT" : (item.fromDisk ? "DISK" : `#${idx + 1}`)));
       div.appendChild(tag);
       div.onclick = async () => {
         if (!item.rawImg) {
@@ -2012,26 +2934,32 @@
 
   // --- Export & persistence ---
   function canvasToPngBlob(canvas) { return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png")); }
-  function buildWhiteOnBlackMaskCanvas() {
+  function buildWhiteOnBlackMaskCanvas(rect = null) {
     const c = document.createElement("canvas");
-    c.width = state.imgW; c.height = state.imgH;
+    c.width = rect ? rect.w : state.imgW;
+    c.height = rect ? rect.h : state.imgH;
     const ctx = c.getContext("2d");
     ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(maskCanvas, 0, 0);
+    if (rect) ctx.drawImage(maskCanvas, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+    else ctx.drawImage(maskCanvas, 0, 0);
     return c;
   }
-  function buildAnnotatedCanvas() {
+  function buildAnnotatedCanvas(rect = null) {
     const c = document.createElement("canvas");
-    c.width = state.imgW; c.height = state.imgH;
+    const w = rect ? rect.w : state.imgW;
+    const h = rect ? rect.h : state.imgH;
+    c.width = w; c.height = h;
     const ctx = c.getContext("2d");
-    ctx.drawImage(baseCanvas, 0, 0);
+    if (rect) ctx.drawImage(baseCanvas, rect.x, rect.y, rect.w, rect.h, 0, 0, w, h);
+    else ctx.drawImage(baseCanvas, 0, 0);
     const m = document.createElement("canvas");
-    m.width = state.imgW; m.height = state.imgH;
+    m.width = w; m.height = h;
     const mctx = m.getContext("2d");
-    mctx.drawImage(maskCanvas, 0, 0);
+    if (rect) mctx.drawImage(maskCanvas, rect.x, rect.y, rect.w, rect.h, 0, 0, w, h);
+    else mctx.drawImage(maskCanvas, 0, 0);
     mctx.globalCompositeOperation = "source-in";
     mctx.fillStyle = "rgba(255, 30, 50, 0.55)";
-    mctx.fillRect(0, 0, m.width, m.height);
+    mctx.fillRect(0, 0, w, h);
     ctx.drawImage(m, 0, 0);
     return c;
   }
@@ -2165,7 +3093,10 @@
     state.lastSeed = usedSeed;
     const lorasPayload = selectedLorasPayload();
 
-    const hadMask = !isGenView && state.mode !== "full_edit" && maskHasPaint();
+    const useTile = !isGenView && isTileActive();
+    const activeTile = useTile ? { ...state.tile } : null;
+    const hadMask = !isGenView && state.mode !== "full_edit" && maskHasPaint(activeTile);
+    if (isOutpaint && useTile && !hadMask) { showError(t.errNoMaskTile); return; }
     let finalPrompt = rawPrompt;
     // Gufo Qwen-Image uses 2-ref prompt instructions; Unsloth Studio takes native mask_image directly.
     if (hadMask && state.backend !== "unsloth" && $("autoPrefixCheck").checked) {
@@ -2185,6 +3116,7 @@
 
     state.abortCtrl = new AbortController();
     $("runBtn").disabled = true;
+    $("autoTileBtn").disabled = true;
     $("cancelBtn").style.display = "inline-flex";
     const t0 = performance.now();
     const label = isGenView ? t.lblRunningGen : (isOutpaint ? t.lblRunningOutpaint : (hadMask ? t.lblRunningBrush : t.lblRunningEdit));
@@ -2228,14 +3160,15 @@
         if (negVal) fd.append("negative_prompt", negVal);
         if (lorasPayload !== null) fd.append("loras", JSON.stringify(lorasPayload));
 
+        const srcCanvas = activeTile ? cropCanvasRegion(baseCanvas, activeTile) : baseCanvas;
         const graySingleRef = isOutpaint && $("outpaintFill").value === "gray" && state.backend !== "unsloth";
         if (hadMask && !graySingleRef && (state.mode === "orig_plus_mask" || state.mode === "outpaint")) {
-          fd.append("image[]", await canvasToPngBlob(baseCanvas), "original.png");
-          fd.append("image[]", await canvasToPngBlob(buildWhiteOnBlackMaskCanvas()), "mask.png");
+          fd.append("image[]", await canvasToPngBlob(srcCanvas), "original.png");
+          fd.append("image[]", await canvasToPngBlob(buildWhiteOnBlackMaskCanvas(activeTile)), "mask.png");
         } else if (hadMask && state.mode === "annotated") {
-          fd.append("image[]", await canvasToPngBlob(buildAnnotatedCanvas()), "annotated.png");
+          fd.append("image[]", await canvasToPngBlob(buildAnnotatedCanvas(activeTile)), "annotated.png");
         } else {
-          fd.append("image[]", await canvasToPngBlob(baseCanvas), "original.png");
+          fd.append("image[]", await canvasToPngBlob(srcCanvas), "original.png");
         }
 
         for (let i = 0; i < state.extraRefs.length; i++) {
@@ -2266,14 +3199,19 @@
           const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error(T().errDecode)); im.src = dataUrl;
         });
         const entry = {
-          rawImg: outImg, rawUrl: dataUrl,
+          rawImg: outImg, rawUrl: dataUrl, thumbUrl: null,
           prompt: rawPrompt || "(Auto-Outpaint)",
           mode: isGenView ? "generate" : state.mode,
           elapsed, seed: usedSeed + i,
-          size: `${outImg.naturalWidth}x${outImg.naturalHeight}`,
+          size: activeTile ? `${state.imgW}x${state.imgH} (tile ${activeTile.w}x${activeTile.h})` : `${outImg.naturalWidth}x${outImg.naturalHeight}`,
           hadMask, baseSnapshot: baseSnap, maskSnapshot: maskSnap,
+          tileRect: activeTile, masterW: activeTile ? state.imgW : 0, masterH: activeTile ? state.imgH : 0,
           lorasUsed: lorasPayload || [], fromDisk: false,
         };
+        if (activeTile) {
+          computeComposite(entry);
+          entry.thumbUrl = compCanvas.toDataURL("image/jpeg", 0.78);
+        }
         state.history.push(entry);
         saveEntryToDisk(entry);
       }
@@ -2293,6 +3231,179 @@
       state.abortCtrl = null;
       $("runBtn").disabled = false;
       $("cancelBtn").style.display = "none";
+      updateTileUI();
+    }
+  }
+
+  async function runAutoTiles() {
+    const t = T();
+    if (state.view !== "edit" || !state.hasImage || state.mode === "full_edit") { showError(t.errNoImage); return; }
+    const plan = planAutoTiles(maskCanvas, state.imgW, state.imgH, state.tileBudget);
+    if (!plan.length) { showError(t.errNoMaskTile); return; }
+
+    const rawPrompt = $("promptInput").value.trim();
+    const isOutpaint = state.mode === "outpaint";
+    if (!rawPrompt && !isOutpaint) { showError(t.errNoEditPrompt); return; }
+
+    showError("");
+    const model = $("modelSelect").value;
+    const stepsVal = $("stepsInput").value.trim();
+    const guidanceVal = $("guidanceInput").value.trim();
+    const seedVal = $("seedInput").value.trim();
+    const negVal = $("negPromptInput").value.trim();
+    const bgVal = $("bgSelect").value;
+    const baseSeed = seedVal ? parseInt(seedVal, 10) : Math.floor(Math.random() * 2147483647);
+    state.lastSeed = baseSeed;
+    const lorasPayload = selectedLorasPayload();
+
+    let finalPrompt = rawPrompt;
+    if (state.backend !== "unsloth" && $("autoPrefixCheck").checked) {
+      const pfx = $("prefixInput").value;
+      if (pfx && !rawPrompt.toLowerCase().includes("image 2")) {
+        finalPrompt = rawPrompt ? (pfx + rawPrompt) : pfx.trim();
+      }
+    }
+    if (!finalPrompt && isOutpaint) {
+      finalPrompt = state.backend === "unsloth"
+        ? "Seamlessly extend the scene, lighting, colors, and details into the expanded border."
+        : getOutpaintPrefix().trim();
+    }
+
+    const origBaseSnap = cloneCanvas(baseCanvas);
+    const origMaskSnap = cloneCanvas(maskCanvas);
+    const W = state.imgW, H = state.imgH;
+
+    state.showingResult = false;
+    state.compareMode = false;
+    renderActiveResult();
+
+    state.abortCtrl = new AbortController();
+    $("runBtn").disabled = true;
+    $("autoTileBtn").disabled = true;
+    $("cancelBtn").style.display = "inline-flex";
+    const t0 = performance.now();
+    let curTileIdx = 0;
+    let curTileSz = `${plan[0].w}x${plan[0].h}`;
+    let curSeed = baseSeed;
+    let doneCount = 0;
+
+    const timer = setInterval(() => {
+      const s = ((performance.now() - t0) / 1000).toFixed(1);
+      showInfo(T().tileRunning(curTileIdx + 1, plan.length, curTileSz, curSeed, s));
+    }, 200);
+
+    try {
+      for (let idx = 0; idx < plan.length; idx++) {
+        curTileIdx = idx;
+        const tileRect = plan[idx];
+        curTileSz = `${tileRect.w}x${tileRect.h}`;
+        curSeed = baseSeed + idx;
+        state.tile = { ...tileRect };
+        redrawOverlay();
+        updateSizeHint();
+
+        if (!maskHasPaint(tileRect)) { doneCount++; continue; }
+
+        const fd = new FormData();
+        fd.append("prompt", finalPrompt);
+        fd.append("size", curTileSz);
+        fd.append("response_format", "b64_json");
+        fd.append("background", bgVal);
+        fd.append("n", "1");
+        fd.append("seed", String(curSeed));
+        fd.append("edit_mode", state.mode);
+        if (model) fd.append("model", model);
+        if (stepsVal) fd.append("steps", stepsVal);
+        if (guidanceVal) fd.append("guidance_scale", guidanceVal);
+        if (negVal) fd.append("negative_prompt", negVal);
+        if (lorasPayload !== null) fd.append("loras", JSON.stringify(lorasPayload));
+
+        const srcTile = cropCanvasRegion(baseCanvas, tileRect);
+        const graySingleRef = isOutpaint && $("outpaintFill").value === "gray" && state.backend !== "unsloth";
+        if (!graySingleRef && (state.mode === "orig_plus_mask" || state.mode === "outpaint")) {
+          fd.append("image[]", await canvasToPngBlob(srcTile), "original.png");
+          fd.append("image[]", await canvasToPngBlob(buildWhiteOnBlackMaskCanvas(tileRect)), "mask.png");
+        } else if (state.mode === "annotated") {
+          fd.append("image[]", await canvasToPngBlob(buildAnnotatedCanvas(tileRect)), "annotated.png");
+        } else {
+          fd.append("image[]", await canvasToPngBlob(srcTile), "original.png");
+        }
+        for (let i = 0; i < state.extraRefs.length; i++) {
+          fd.append("image[]", state.extraRefs[i].blob, state.extraRefs[i].name || `ref_${i + 1}.png`);
+        }
+
+        const res = await fetch("/api/edit", {
+          method: "POST",
+          headers: backendHeaders(),
+          body: fd,
+          signal: state.abortCtrl.signal,
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`); }
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${data?.error?.message || data?.detail || text.slice(0, 300)}`);
+        const items = data?.data || [];
+        if (!items.length || !items[0].b64_json) throw new Error(T().errNoData);
+
+        const dataUrl = "data:image/png;base64," + items[0].b64_json;
+        const tileImg = await new Promise((resolve, reject) => {
+          const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error(T().errDecode)); im.src = dataUrl;
+        });
+
+        // Stitch live into baseCanvas & clear completed mask pixels inside this tile
+        const stepBase = cloneCanvas(baseCanvas);
+        const stepMask = cloneCanvas(maskCanvas);
+        compositeTileOntoCtx(baseCtx, stepBase, stepMask, tileImg, tileRect, W, H, $("pixelLockCheck").checked);
+        maskCtx.clearRect(tileRect.x, tileRect.y, tileRect.w, tileRect.h);
+        redrawOverlay();
+        doneCount++;
+      }
+
+      // Final stitched full-res master result
+      const elapsed = (performance.now() - t0) / 1000;
+      const finalUrl = baseCanvas.toDataURL("image/png");
+      const finalImg = await new Promise((resolve, reject) => {
+        const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error(T().errDecode)); im.src = finalUrl;
+      });
+      // Restore origBaseSnap/origMaskSnap onto working canvas so Compare slider & Pixel-Lock still compare Original vs Stitched Result!
+      baseCtx.clearRect(0, 0, W, H);
+      baseCtx.drawImage(origBaseSnap, 0, 0);
+      maskCtx.clearRect(0, 0, W, H);
+      maskCtx.drawImage(origMaskSnap, 0, 0);
+
+      const entry = {
+        rawImg: finalImg, rawUrl: finalUrl, thumbUrl: null,
+        prompt: rawPrompt || `(Auto-Tile ${plan.length}×)`,
+        mode: state.mode,
+        elapsed, seed: baseSeed,
+        size: `${W}x${H}`,
+        hadMask: true, baseSnapshot: origBaseSnap, maskSnapshot: origMaskSnap,
+        tileRect: null, masterW: W, masterH: H,
+        lorasUsed: lorasPayload || [], fromDisk: false,
+      };
+      const newIdx = state.history.length;
+      state.history.push(entry);
+      saveEntryToDisk(entry);
+      state.activeHistIdx = newIdx;
+      state.showingResult = true;
+      renderHistory();
+      renderActiveResult();
+      updateToolbarButtons();
+      showInfo(T().tileDoneInfo(plan.length, elapsed.toFixed(1), W, H));
+    } catch (err) {
+      if (err.name === "AbortError") {
+        // Keep partially completed tiles live on canvas!
+        showInfo(T().tileAborted(doneCount, plan.length));
+        redrawOverlay();
+      } else {
+        showInfo(""); showError(String(err.message || err));
+      }
+    } finally {
+      clearInterval(timer);
+      state.abortCtrl = null;
+      $("runBtn").disabled = false;
+      $("cancelBtn").style.display = "none";
+      updateTileUI();
     }
   }
 
@@ -2334,23 +3445,30 @@
   };
   $("genDownloadBtn").onclick = () => $("downloadBtn").click();
 
-  $("toolBrush").onclick = () => { state.tool = "brush"; $("toolBrush").classList.add("active"); $("toolEraser").classList.remove("active"); };
-  $("toolEraser").onclick = () => { state.tool = "eraser"; $("toolEraser").classList.add("active"); $("toolBrush").classList.remove("active"); };
+  $("toolBrush").onclick = () => setTool("brush");
+  $("toolEraser").onclick = () => setTool("eraser");
+  $("toolRect").onclick = () => setTool("rect");
+  $("toolEllipse").onclick = () => setTool("ellipse");
+  $("toolFrame").onclick = () => setTool("frame");
+  $("brushSoftBtn").onclick = () => {
+    state.brushSoft = !state.brushSoft;
+    $("brushSoftBtn").classList.toggle("active", state.brushSoft);
+  };
   $("brushSize").oninput = (e) => { state.brushSize = parseInt(e.target.value, 10); $("brushSizeVal").textContent = state.brushSize + "px"; };
 
   $("undoBtn").onclick = () => {
     if (!state.undoStack.length) return;
     state.redoStack.push(maskCtx.getImageData(0, 0, state.imgW, state.imgH));
     maskCtx.putImageData(state.undoStack.pop(), 0, 0);
-    redrawOverlay(); updateToolbarButtons();
+    redrawOverlay(); updateTileUI(); updateToolbarButtons();
   };
   $("redoBtn").onclick = () => {
     if (!state.redoStack.length) return;
     state.undoStack.push(maskCtx.getImageData(0, 0, state.imgW, state.imgH));
     maskCtx.putImageData(state.redoStack.pop(), 0, 0);
-    redrawOverlay(); updateToolbarButtons();
+    redrawOverlay(); updateTileUI(); updateToolbarButtons();
   };
-  $("clearMaskBtn").onclick = () => { if (!state.hasImage) return; pushUndo(); maskCtx.clearRect(0, 0, state.imgW, state.imgH); redrawOverlay(); };
+  $("clearMaskBtn").onclick = () => { if (!state.hasImage) return; pushUndo(); maskCtx.clearRect(0, 0, state.imgW, state.imgH); redrawOverlay(); updateTileUI(); };
   $("invertMaskBtn").onclick = () => {
     if (!state.hasImage) return;
     pushUndo();
@@ -2358,7 +3476,7 @@
     const d = imgData.data;
     for (let i = 0; i < d.length; i += 4) { d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = 255 - d[i + 3]; }
     maskCtx.putImageData(imgData, 0, 0);
-    redrawOverlay();
+    redrawOverlay(); updateTileUI();
   };
   $("toggleMaskBtn").onclick = () => { state.showMask = !state.showMask; $("toggleMaskBtn").classList.toggle("active", state.showMask); redrawOverlay(); };
   $("previewMaskBtn").onclick = () => { if (!state.hasImage) return; $("maskModalImg").src = buildWhiteOnBlackMaskCanvas().toDataURL("image/png"); $("maskModal").classList.add("visible"); };
@@ -2391,8 +3509,27 @@
       });
     }
     computeComposite(entry);
+    // If this was a partial Tile-Window edit and masked areas remain outside tileRect, keep them!
+    let remainMask = null;
+    if (entry.tileRect && entry.maskSnapshot && entry.masterW === state.imgW && entry.masterH === state.imgH) {
+      const rem = cloneCanvas(entry.maskSnapshot);
+      const rctx = rem.getContext("2d");
+      rctx.clearRect(entry.tileRect.x, entry.tileRect.y, entry.tileRect.w, entry.tileRect.h);
+      const d = rctx.getImageData(0, 0, rem.width, rem.height).data;
+      let anyLeft = false;
+      for (let i = 3; i < d.length; i += 4) { if (d[i] > 10) { anyLeft = true; break; } }
+      if (anyLeft) remainMask = rem;
+    }
     const im = new Image();
-    im.onload = () => loadImageObj(im);
+    im.onload = () => {
+      state.sourceImg = im;
+      state.srcW = im.naturalWidth || im.width;
+      state.srcH = im.naturalHeight || im.height;
+      state.pad = { l: 0, r: 0, t: 0, b: 0 };
+      $("padL").value = 0; $("padR").value = 0; $("padT").value = 0; $("padB").value = 0;
+      rebuildWorkingCanvasFromSource({ preserveMaskCanvas: remainMask });
+      if (remainMask) showInfo(T().tileRemainingInfo);
+    };
     im.src = compCanvas.toDataURL("image/png");
   };
   $("downloadBtn").onclick = async () => {
@@ -2420,11 +3557,52 @@
       $("featherRange").value = 18; $("featherVal").textContent = "18 px";
       $("expandRange").value = 2; $("expandVal").textContent = "2 px";
     }
+    redrawOverlay();
+    updateTileUI();
+    updateSizeHint();
     updateToolbarButtons();
   }
   document.querySelectorAll(".mode-tab").forEach((btn) => { btn.onclick = () => setMode(btn.dataset.mode); });
 
   document.querySelectorAll("[data-aspect]").forEach((btn) => { btn.onclick = () => applyAspectOutpaint(btn.dataset.aspect); });
+  document.querySelectorAll("[data-expand-dir]").forEach((btn) => {
+    btn.onclick = () => {
+      if (!state.sourceImg) { showError(T().errLoadFirst); return; }
+      const dir = btn.dataset.expandDir;
+      const step = parseInt($("quickExpandStep").value, 10) || 512;
+      state.pad[dir] = Math.min(2048, (state.pad[dir] || 0) + step);
+      $("padL").value = state.pad.l; $("padR").value = state.pad.r;
+      $("padT").value = state.pad.t; $("padB").value = state.pad.b;
+      rebuildWorkingCanvasFromSource({ preferTileDir: dir });
+    };
+  });
+
+  $("tileWindowCheck").onchange = () => setTileEnabled($("tileWindowCheck").checked);
+  $("tileBudgetSelect").onchange = () => {
+    state.tileBudget = parseInt($("tileBudgetSelect").value, 10) || 1048576;
+    if (state.hasImage && state.tileEnabled) {
+      state.tile = state.tile ? clampTileRect(state.tile, "any") : null;
+      if (!state.tile) snapTileToMaskOrBorder();
+      redrawOverlay();
+      updateTileUI();
+      updateSizeHint();
+      updateToolbarButtons();
+    }
+  };
+  document.querySelectorAll("[data-tilesnap]").forEach((btn) => {
+    btn.onclick = () => {
+      if (!state.hasImage) { showError(T().errLoadFirst); return; }
+      if (!state.tileEnabled) state.tileEnabled = true;
+      snapTileToEdge(btn.dataset.tilesnap);
+    };
+  });
+  $("tileSnapMaskBtn").onclick = () => {
+    if (!state.hasImage) { showError(T().errLoadFirst); return; }
+    if (!state.tileEnabled) state.tileEnabled = true;
+    snapTileToMaskOrBorder();
+  };
+  $("tileCropCanvasBtn").onclick = cropMasterToTile;
+  $("autoTileBtn").onclick = runAutoTiles;
   function onManualPadChange() {
     if (!state.sourceImg) return;
     state.pad = {
@@ -2528,6 +3706,9 @@
       e.preventDefault(); if (e.shiftKey) $("redoBtn").click(); else $("undoBtn").click();
     } else if (state.view === "edit" && e.key.toLowerCase() === "b") $("toolBrush").click();
     else if (state.view === "edit" && e.key.toLowerCase() === "e") $("toolEraser").click();
+    else if (state.view === "edit" && e.key.toLowerCase() === "r") $("toolRect").click();
+    else if (state.view === "edit" && e.key.toLowerCase() === "o") $("toolEllipse").click();
+    else if (state.view === "edit" && e.key.toLowerCase() === "f") $("toolFrame").click();
     else if (state.view === "edit" && e.key.toLowerCase() === "m") $("toggleMaskBtn").click();
     else if (state.view === "edit" && e.key === "0") resetView();
     else if (state.view === "edit" && e.key === "[") {

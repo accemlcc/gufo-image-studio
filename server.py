@@ -565,6 +565,10 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.wfile.write(html)
             return
 
+        if path == "/health":
+            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+
         if path == "/api/config":
             self._send_json(
                 HTTPStatus.OK,

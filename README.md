@@ -1,6 +1,6 @@
 # Gufo Image Studio
 
-A lightweight, zero-dependency local web UI for **[Gufo](https://github.com/gufo-org/gufo)** (Qwen-Image-2.1 Base & Turbo) and **[Unsloth Studio](https://unsloth.ai/)** (Krea 2, FLUX.3 Klein, FLUX.2, Qwen-Image, Z-Image) image generation, brush-masked inpainting, outpainting, and LoRA management.
+A lightweight, zero-dependency local web UI for **[Gufo](https://github.com/gufo-org/gufo)** (Qwen-Image-2.1 Base & Turbo, Krea 2, FLUX.2 / FLUX.3 Klein) and **[Unsloth Studio](https://unsloth.ai/)** (Krea 2, FLUX.3 Klein, FLUX.2, Qwen-Image, Z-Image) image generation, brush/shape-masked inpainting, 1:1 tile-window outpainting, and LoRA management.
 
 Runs with **Python 3 standard library + HTML5 Canvas only** (no Node build step, no `pip install`, no Gufo core fork required).
 
@@ -11,11 +11,15 @@ Gufo intentionally rejects traditional UNet `mask` uploads on `/v1/images/edits`
 Gufo Image Studio bridges that gap cleanly:
 
 - **Two-tab workflow (`Generate` & `Edit & Outpaint`)** so text-to-image stays calm and uncluttered, while brush editing and outpainting sit one click away.
-- **Brush Inpainting via Gufo's qualified 2-reference path:** paints a mask on your image and sends `image[]=@original.png` + `image[]=@mask.png` (pure white on black) with `strength=1` and an automatic editable prompt prefix — plus **Annotated** (red highlight overlay) and **Full Image** modes.
-- **Outpainting (Canvas Extension):** 1-click aspect ratios (`16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`, `+25%`, `+50% L/R`) or manual per-side pixel padding, configurable seam overlap, and border fill modes:
-  - **Pure White (no LoRA, 2 refs):** works out of the box with stock Qwen-Image-2.1 / Turbo.
-  - **Flat Gray `#808080` (1 ref):** matches the exact training format of [AusBoss Qwen-Image-2.1 Outpaint LoRA](https://huggingface.co/ausboss/Qwen-Image-2.1-Outpaint-LoRA) (~25% faster since only 1 reference is encoded).
-  - **Pure Black** (for bright white scenes) and **Edge Stretch + Blur**.
+- **Brush & Shape Mask Tools (`B` / `E` / `R` / `O` / `F`):** Paint masks with hard or soft feathered brush edges (`☁ Soft`), draw exact **Rectangle (`R`)** and **Ellipse (`O`)** masks (`Shift` for square/circle, `Alt` to erase), and send `image[]=@original.png` + `image[]=@mask.png` (pure white on black) with `strength=1` and an editable prompt prefix — plus **Annotated** (red highlight overlay) and **Full Image** modes.
+- **True-Resolution Tile-Window Outpainting & Hi-Res Crop Inpainting:**
+  - Keeps the master canvas at full native pixel resolution (e.g. `2048×1024`, `1536×1536`, `3072×1024`) instead of downscaling the entire image.
+  - Draggable & resizable **1:1 Tile-Window (`F`)** capped to a configurable pixel budget (`0.6 MP` / `1.0 MP` / `1.5 MP` / `2.0 MP` on the 32-pixel grid), cropping only the framed tile 1:1 for the model and stitching it back via live edge-clamped Pixel-Lock + Feather + Seam Color-Match.
+  - **Auto-Tile All (`🧩`)**: Automatically plans and generates all remaining masked regions sequentially tile-by-tile with overlapping context, updating the master canvas live with Cancel support.
+  - **Directional Quick-Expand (`+256 / +384 / +512` px per side)**, 1-click aspect ratios (`16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`, `+25%`, `+50% L/R`), smart edge/mask snap, **✂ Crop Canvas** to the current frame, and border fill modes:
+    - **Pure White (no LoRA, 2 refs):** works out of the box with stock Qwen-Image-2.1 / Turbo.
+    - **Flat Gray `#808080` (1 ref):** matches the exact training format of [AusBoss Qwen-Image-2.1 Outpaint LoRA](https://huggingface.co/ausboss/Qwen-Image-2.1-Outpaint-LoRA) (~25% faster since only 1 reference is encoded).
+    - **Pure Black** (for bright white scenes) and **Edge Stretch + Blur**.
 - **Live Pixel-Lock Compositor (real-time, no re-generation):** keeps 100% original pixels outside your painted mask / interior outpaint frame with edge-clamped feathering (no dark border halos), mask expansion, optional seam color-matching, and an interactive **Before / After** split slider.
 - **Native Gufo & Unsloth Studio Backends (1-click switch):** Switch between **Gufo** (`http://127.0.0.1:8094`) and **Unsloth Studio** (`http://127.0.0.1:8888`) directly in the top bar. In Unsloth Studio mode, `server.py` adapts `/api/inference/images/status`, `/api/models/diffusion-loras`, and `/api/inference/images/generate` (including native `init_image`, `mask_image`, `workflow: "outpaint"`, and LoRA weights) so your full canvas workflow works seamlessly with Krea 2, FLUX.3 Klein, and Civitai LoRAs.
 - **LoRA Discovery & Mixing:** Auto-discovers adapters on Gufo (`GET /sdapi/v1/loras`) or Unsloth Studio (`GET /api/models/diffusion-loras?family=...`) with per-adapter toggle, badge, and scale slider in both Generate and Edit tabs.
@@ -57,6 +61,8 @@ Open **http://127.0.0.1:8787** in your browser. You can switch between **Gufo** 
 |---|---|
 | `Ctrl+Enter` | Generate / Run Edit / Run Outpaint |
 | `B` / `E` | Brush / Eraser |
+| `R` / `O` | Rectangle / Ellipse mask (`Shift` = square/circle, `Alt` = erase) |
+| `F` | Tile-Window frame tool (drag to move or draw a new 1:1 window) |
 | `[` / `]` or `Alt + Wheel` | Decrease / Increase brush size |
 | `Wheel` | Zoom in / out (`25%–400%`) |
 | `Space + Drag` or Middle Mouse | Pan canvas |
@@ -68,7 +74,7 @@ Open **http://127.0.0.1:8787** in your browser. You can switch between **Gufo** 
 
 ## Architecture
 
-- `server.py` — Python 3 stdlib `ThreadingHTTPServer` serving `index.html`, proxying `/api/models`, `/api/loras`, `/api/edit`, and `/api/generate` (CORS-free, 900s timeout), and persisting outputs to `./outputs/`.
+- `server.py` — Python 3 stdlib `ThreadingHTTPServer` serving `index.html`, `GET /health`, proxying `/api/models`, `/api/loras`, `/api/edit`, and `/api/generate` (CORS-free, 900s timeout), and persisting outputs to `./outputs/`.
 - `index.html` — Self-contained single-page HTML5 Canvas studio with EN/DE i18n.
 - `test_server.py` — End-to-end mock-Gufo contract tests for multipart `image[]` ordering, JSON generation, LoRA discovery, and persistent gallery API.
 
@@ -80,9 +86,10 @@ python3 test_server.py
 
 ## Roadmap / TODO
 
-- [ ] **Infinite-Canvas / Tile-Window Outpainting & Hi-Res Crop Inpainting:** Moveable, resolution-capped selection frame (e.g., `1024×1024` / up to `1.5 MP` on the 32-pixel grid) over a full-resolution master canvas — crops only the framed tile 1:1 for Gufo and stitches the result back via edge-clamped Pixel-Lock so iterative outpainting grows true pixel resolution and sharpness instead of downscaling the whole image (and unlocks full-resolution local detail inpainting on large images).
+- [x] **Infinite-Canvas / Tile-Window Outpainting & Hi-Res Crop Inpainting:** Moveable, resolution-capped 1:1 selection frame (`0.6–2.0 MP` on the 32-pixel grid), live edge-clamped Pixel-Lock stitching, directional Quick-Expand, Canvas Crop, and sequential **Auto-Tile All** queue over full-resolution master canvases.
+- [x] **Shape & Soft-Edge Mask Tools:** Rectangle (`R`), Ellipse (`O`), Frame (`F`), and soft feathered brush (`☁ Soft`) tools.
 - [ ] **Optional Local LLM Prompt Enhancer (Multilingual & Vision-Aware):** Connect any OpenAI-compatible local LLM endpoint (e.g., a small Gufo Gemma 4 / Qwen4 instance alongside the image server, or a LAN Gufo LLM) to translate and expand short prompts from any language into rich English image prompts in ~1–2 seconds (`reasoning_effort: "none"`), with one-click revert (`Undo`) and selectable style/filter presets (`Photorealistic / Film`, `Cinematic`, `Fantasy / Illustration`, `Anime / Stylized`, `Clean Edit / Inpaint`, `Translate only → EN`). When a vision-capable LLM is configured, optionally send the current canvas in Edit/Outpaint mode so the enhancer automatically matches the original photo's lighting, style, and surroundings.
-- [ ] **Additional Mask Tools:** Polygon lasso, rectangle/ellipse selection, and adjustable brush hardness directly while painting.
+- [ ] **Polygon Lasso Mask Tool:** Freeform point-to-point polygon mask selection for precise architectural/object masks.
 - [ ] **Prompt History & Reusable Presets:** Quick access to recent prompts and editable one-click edit/outpaint recipes.
 - [ ] **Optional Local LoRA Preset Groups:** Save favorite LoRA + scale combinations per workflow (e.g., Outpaint, Multi-Angle, Photorealism).
 
