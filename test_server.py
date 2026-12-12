@@ -25,6 +25,7 @@ class MockGufoHandler(BaseHTTPRequestHandler):
     last_edit_body: bytes = b""
     last_edit_ct: str = ""
     last_gen_payload: dict = {}
+    last_chat_payload: dict = {}
 
     def log_message(self, fmt, *args):
         pass
@@ -60,6 +61,12 @@ class MockGufoHandler(BaseHTTPRequestHandler):
         elif self.path == "/v1/images/generations":
             MockGufoHandler.last_gen_payload = json.loads(body)
             self._json(200, {"data": [{"b64_json": base64.b64encode(TINY_PNG).decode()}]})
+        elif self.path == "/v1/chat/completions":
+            MockGufoHandler.last_chat_payload = json.loads(body)
+            self._json(200, {
+                "model": MockGufoHandler.last_chat_payload.get("model", "mock-llm"),
+                "choices": [{"message": {"content": '<think>drafting</think>\n"A moody 1950s black-and-white street scene in the rain."'}}],
+            })
         else:
             self._json(404, {"error": {"message": "unknown"}})
 
@@ -317,7 +324,35 @@ def main():
         with urllib.request.urlopen(studio_url + "/health") as r:
             assert r.status == 200 and json.loads(r.read())["status"] == "ok"
 
-        print("ALL Gufo + Unsloth Studio proxy, gallery & contract tests PASSED!")
+        # 6. LLM Prompt Enhancer proxy (/api/llm/models + /api/llm/enhance, incl. /v1 normalization, <think> strip & Vision)
+        llm_hdrs = {"X-Llm-Url": mock_url + "/v1"}
+        with urllib.request.urlopen(urllib.request.Request(studio_url + "/api/llm/models", headers=llm_hdrs)) as r:
+            lmodels = json.loads(r.read())
+            assert lmodels["data"][0]["id"] == "Qwen-Image-2.1"
+
+        enh_req = urllib.request.Request(
+            studio_url + "/api/llm/enhance",
+            data=json.dumps({
+                "prompt": "eine dunkle gasse im regen",
+                "mode": "full_edit",
+                "style_id": "bw_50s",
+                "style_prompt": "Classic 1950s B&W film",
+                "custom_style": "wet cobblestones",
+                "image_b64": "data:image/png;base64," + base64.b64encode(TINY_PNG).decode(),
+            }).encode(),
+            headers={**llm_hdrs, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(enh_req) as r:
+            eres = json.loads(r.read())
+            assert eres["enhanced"] == "A moody 1950s black-and-white street scene in the rain.", eres
+            cp = MockGufoHandler.last_chat_payload
+            assert cp["reasoning_effort"] == "none"
+            assert isinstance(cp["messages"][1]["content"], list)
+            assert cp["messages"][1]["content"][0]["type"] == "image_url"
+            assert "wet cobblestones" in cp["messages"][1]["content"][1]["text"]
+
+        print("ALL Gufo + Unsloth Studio + LLM Enhancer proxy, gallery & contract tests PASSED!")
     finally:
         studio.shutdown()
         mock.shutdown()

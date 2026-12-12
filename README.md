@@ -23,7 +23,8 @@ Gufo Image Studio bridges that gap cleanly:
 - **Live Pixel-Lock Compositor (real-time, no re-generation):** keeps 100% original pixels outside your painted mask / interior outpaint frame with edge-clamped feathering (no dark border halos), mask expansion, optional seam color-matching, and an interactive **Before / After** split slider.
 - **Native Gufo & Unsloth Studio Backends (1-click switch):** Switch between **Gufo** (`http://127.0.0.1:8094`) and **Unsloth Studio** (`http://127.0.0.1:8888`) directly in the top bar. In Unsloth Studio mode, `server.py` adapts `/api/inference/images/status`, `/api/models/diffusion-loras`, and `/api/inference/images/generate` (including native `init_image`, `mask_image`, `workflow: "outpaint"`, and LoRA weights) so your full canvas workflow works seamlessly with Krea 2, FLUX.3 Klein, and Civitai LoRAs.
 - **LoRA Discovery & Mixing:** Auto-discovers adapters on Gufo (`GET /sdapi/v1/loras`) or Unsloth Studio (`GET /api/models/diffusion-loras?family=...`) with per-adapter toggle, badge, and scale slider in both Generate and Edit tabs.
-- **Multi-variant batches (`n = 1..4`)**, seed lock (`🔒` / `🎲`), extra reference images, zoom/pan, persistent `outputs/` gallery, and instant **EN / DE** language switch.
+- **Optional Local / LAN LLM Prompt Enhancer (Multilingual & Vision-Aware):** Connect any OpenAI-compatible LLM server on `localhost` or your LAN (e.g. Gufo, Ollama, llama.cpp, vLLM) to translate and expand prompts from any language into detailed English prompts (`reasoning_effort: "none"`). Includes 17 mood/style presets (*Natural*, *Neutral · Bright*, *Melancholic*, *Cinematic*, *B&W 1950s*, *Authentic Medieval*, *Classic Fantasy*, *Dark Fantasy*, *Dark Gothic*, *Post-Apocalyptic / Dystopian*, *Futuristic*, *Cyberpunk Neon*, *Japanese Anime*, *Western Cartoon*, *Painterly Oil*, *Clean Edit*, *Translate only → EN*), a free-text custom style field, optional Vision canvas snapshot in Edit/Outpaint mode, and 1-click **↶ Revert**.
+- **Multi-variant batches (`n = 1..4`)**, **0.5-MP resolution steps (`1.0–4.0 MP`, auto aspect)**, seed lock (`🔒` / `🎲`), extra reference images, zoom/pan, persistent `outputs/` gallery, and instant **EN / DE** language switch.
 
 ## Quickstart
 
@@ -74,7 +75,7 @@ Open **http://127.0.0.1:8787** in your browser. You can switch between **Gufo** 
 
 ## Architecture
 
-- `server.py` — Python 3 stdlib `ThreadingHTTPServer` serving `index.html`, `GET /health`, proxying `/api/models`, `/api/loras`, `/api/edit`, and `/api/generate` (CORS-free, 900s timeout), and persisting outputs to `./outputs/`.
+- `server.py` — Python 3 stdlib `ThreadingHTTPServer` serving `index.html`, `GET /health`, proxying `/api/models`, `/api/loras`, `/api/edit`, `/api/generate`, and `/api/llm/{models,enhance}` (CORS-free, 900s timeout), and persisting outputs to `./outputs/`.
 - `index.html` — Self-contained single-page HTML5 Canvas studio with EN/DE i18n.
 - `test_server.py` — End-to-end mock-Gufo contract tests for multipart `image[]` ordering, JSON generation, LoRA discovery, and persistent gallery API.
 
@@ -88,7 +89,8 @@ python3 test_server.py
 
 - [x] **Infinite-Canvas / Tile-Window Outpainting & Hi-Res Crop Inpainting:** Moveable, resolution-capped 1:1 selection frame (`0.6–2.0 MP` on the 32-pixel grid), live edge-clamped Pixel-Lock stitching, directional Quick-Expand, Canvas Crop, and sequential **Auto-Tile All** queue over full-resolution master canvases.
 - [x] **Shape & Soft-Edge Mask Tools:** Rectangle (`R`), Ellipse (`O`), Frame (`F`), and soft feathered brush (`☁ Soft`) tools.
-- [ ] **Optional Local LLM Prompt Enhancer (Multilingual & Vision-Aware):** Connect any OpenAI-compatible local LLM endpoint (e.g., a small Gufo Gemma 4 / Qwen4 instance alongside the image server, or a LAN Gufo LLM) to translate and expand short prompts from any language into rich English image prompts in ~1–2 seconds (`reasoning_effort: "none"`), with one-click revert (`Undo`) and selectable style/filter presets (`Photorealistic / Film`, `Cinematic`, `Fantasy / Illustration`, `Anime / Stylized`, `Clean Edit / Inpaint`, `Translate only → EN`). When a vision-capable LLM is configured, optionally send the current canvas in Edit/Outpaint mode so the enhancer automatically matches the original photo's lighting, style, and surroundings.
+- [x] **Optional Local / LAN LLM Prompt Enhancer (Multilingual & Vision-Aware):** Connect any OpenAI-compatible local or LAN LLM endpoint (e.g. Gufo, Ollama, llama.cpp) with 17 mood/style filter presets, optional custom style notes, Vision canvas snapshot in Edit/Outpaint mode, `reasoning_effort: "none"`, and 1-click **↶ Revert**.
+- [ ] **AI Studio Chat & Auto-Refine Agent Tab:** Dedicated chat tab powered by your local/LAN vision LLM to answer questions about the studio UI/workflows and optionally run an autonomous **Generate → Vision-Critique → Refine** loop until the model is satisfied with the image.
 - [ ] **Polygon Lasso Mask Tool:** Freeform point-to-point polygon mask selection for precise architectural/object masks.
 - [ ] **Prompt History & Reusable Presets:** Quick access to recent prompts and editable one-click edit/outpaint recipes.
 - [ ] **Optional Local LoRA Preset Groups:** Save favorite LoRA + scale combinations per workflow (e.g., Outpaint, Multi-Angle, Photorealism).

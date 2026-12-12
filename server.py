@@ -32,9 +32,12 @@ INDEX_HTML = ROOT / "index.html"
 OUTPUTS_DIR = ROOT / "outputs"
 DEFAULT_GUFO_URL = os.environ.get("GUFO_IMAGE_URL", "http://127.0.0.1:8094")
 DEFAULT_UNSLOTH_URL = os.environ.get("UNSLOTH_STUDIO_URL", "http://127.0.0.1:8888")
+DEFAULT_LLM_URL = os.environ.get("GUFO_LLM_URL", "http://127.0.0.1:8101")
 PROXY_TIMEOUT_S = int(os.environ.get("GUFO_IMAGE_TIMEOUT", "900"))
+LLM_TIMEOUT_S = int(os.environ.get("GUFO_LLM_TIMEOUT", "60"))
 MAX_BODY_BYTES = 48 * 1024 * 1024  # 48 MiB
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 def normalize_gufo_url(raw: str | None) -> str:
@@ -43,6 +46,29 @@ def normalize_gufo_url(raw: str | None) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError(f"Invalid backend URL: {raw!r}")
     return url
+
+
+def normalize_llm_url(raw: str | None) -> str:
+    url = (raw or DEFAULT_LLM_URL).strip().rstrip("/")
+    for suffix in ("/v1/chat/completions", "/v1/models", "/chat/completions", "/v1"):
+        if url.lower().endswith(suffix):
+            url = url[:-len(suffix)].rstrip("/")
+            break
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid LLM URL: {raw!r}")
+    return url
+
+
+def clean_enhanced_prompt(text: str) -> str:
+    s = THINK_BLOCK_RE.sub("", text or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", s)
+        s = re.sub(r"\s*```$", "", s).strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        s = s[1:-1].strip()
+    s = re.sub(r"^(?:enhanced\s+prompt|image\s+prompt|prompt)\s*:\s*", "", s, flags=re.IGNORECASE).strip()
+    return s
 
 
 def parse_size(size_str: str | None) -> tuple[int, int]:
@@ -112,10 +138,12 @@ class StudioServer(ThreadingHTTPServer):
         default_gufo_url: str,
         outputs_dir: Path | None = None,
         default_unsloth_url: str = DEFAULT_UNSLOTH_URL,
+        default_llm_url: str = DEFAULT_LLM_URL,
     ):
         super().__init__(addr, StudioHandler)
         self.default_gufo_url = default_gufo_url
         self.default_unsloth_url = default_unsloth_url
+        self.default_llm_url = default_llm_url
         self.outputs_dir = outputs_dir or OUTPUTS_DIR
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -549,6 +577,176 @@ class StudioHandler(BaseHTTPRequestHandler):
         meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         self._send_json(HTTPStatus.OK, {"filename": png_path.name, "url": f"/outputs/{png_path.name}"})
 
+    # --- OpenAI-compatible Local/LAN LLM Prompt Enhancer ---
+
+    def _llm_url(self) -> str:
+        return normalize_llm_url(self.headers.get("X-Llm-Url") or self.server.default_llm_url)
+
+    def _llm_request(self, method: str, path: str, payload: dict | None = None, timeout: int = LLM_TIMEOUT_S) -> tuple[int, dict | str]:
+        base = self._llm_url()
+        url = base + path
+        headers = {"Accept": "application/json"}
+        tok = (self.headers.get("X-Llm-Token") or "").strip()
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        body = None
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                try:
+                    return resp.status, json.loads(raw)
+                except json.JSONDecodeError:
+                    return resp.status, raw
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                return exc.code, json.loads(raw)
+            except json.JSONDecodeError:
+                return exc.code, raw
+
+    def _handle_llm_models(self) -> None:
+        try:
+            status, data = self._llm_request("GET", "/v1/models", timeout=10)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"LLM server unreachable: {exc}"}})
+            return
+        if status >= 400:
+            msg = data.get("error", {}).get("message") if isinstance(data, dict) else str(data)[:300]
+            self._send_json(status, {"error": {"message": msg or f"HTTP {status}"}})
+            return
+        self._send_json(HTTPStatus.OK, data if isinstance(data, dict) else {"data": []})
+
+    def _handle_llm_enhance(self) -> None:
+        body = self._read_body()
+        if body is None:
+            return
+        try:
+            req = json.loads(body.decode("utf-8"))
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": f"Invalid JSON: {exc}"}})
+            return
+
+        user_prompt = str(req.get("prompt") or "").strip()
+        mode = str(req.get("mode") or "generate").strip().lower()
+        style_id = str(req.get("style_id") or "natural").strip().lower()
+        style_prompt = str(req.get("style_prompt") or "").strip()
+        custom_style = str(req.get("custom_style") or "").strip()
+        model = str(req.get("model") or "").strip()
+        image_b64 = str(req.get("image_b64") or "").strip()
+        if image_b64 and not image_b64.startswith("data:image/"):
+            image_b64 = ""
+
+        if not user_prompt and mode != "outpaint":
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Prompt is empty"}})
+            return
+
+        t0 = time.monotonic()
+        try:
+            if not model:
+                m_status, m_data = self._llm_request("GET", "/v1/models", timeout=10)
+                if m_status == 200 and isinstance(m_data, dict):
+                    models = [m.get("id") for m in (m_data.get("data") or []) if isinstance(m, dict) and m.get("id")]
+                    if models:
+                        model = str(models[0])
+            if not model:
+                model = "default"
+
+            if style_id == "translate_en":
+                sys_prompt = (
+                    "You are a precise translator for AI image generation prompts. "
+                    "Translate the user's input from any language into clear, natural English. "
+                    "Preserve the exact intent without adding extra style buzzwords. "
+                    "Output ONLY the final English prompt text — no quotes, no markdown, no explanations."
+                )
+            elif mode in ("outpaint", "orig_plus_mask", "annotated", "full_edit"):
+                sys_prompt = (
+                    "You are an expert prompt writer for AI image editing and outpainting models (FLUX, Qwen-Image, Krea). "
+                    "Turn the user's request (in any language) into ONE concise, vivid English edit/outpaint instruction "
+                    "(2-4 sentences). Preserve what should remain unchanged, describe lighting, perspective, materials, "
+                    "and seamless integration with the existing scene. "
+                    "If an image is attached, carefully match its lighting, lens, palette, and environment. "
+                    "Output ONLY the final English prompt — no quotes, no markdown, no preamble."
+                )
+            else:
+                sys_prompt = (
+                    "You are an expert prompt writer for local AI image generators (FLUX, Krea 2, Qwen-Image). "
+                    "Translate and expand the user's idea (from any language) into ONE rich, cohesive English image prompt "
+                    "(2-4 sentences) with concrete visual details: subject, pose/composition, environment, lighting, "
+                    "textures, mood, and camera/art medium. Avoid generic buzzword lists like '8k, trending on artstation'. "
+                    "Output ONLY the final English prompt — no quotes, no markdown, no preamble."
+                )
+
+            parts = []
+            if mode == "outpaint" and not user_prompt:
+                parts.append("Task: Seamless outpainting continuation of the attached image.")
+            else:
+                parts.append(f"User idea: {user_prompt}")
+            if style_prompt and style_id != "translate_en":
+                parts.append(f"Style / mood filter: {style_prompt}")
+            if custom_style:
+                parts.append(f"Additional user style notes: {custom_style}")
+            user_text = "\n".join(parts)
+
+            if image_b64:
+                user_content = [
+                    {"type": "image_url", "image_url": {"url": image_b64}},
+                    {"type": "text", "text": user_text},
+                ]
+            else:
+                user_content = user_text
+
+            chat_payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_content},
+                ],
+                "temperature": 0.3 if style_id == "translate_en" else 0.65,
+                "max_tokens": 320,
+                "reasoning_effort": "none",
+            }
+            status, data = self._llm_request("POST", "/v1/chat/completions", payload=chat_payload)
+            if status == 400 and "reasoning_effort" in chat_payload:
+                chat_payload.pop("reasoning_effort", None)
+                status, data = self._llm_request("POST", "/v1/chat/completions", payload=chat_payload)
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"LLM server error: {exc}"}})
+            return
+
+        if status >= 400:
+            msg = data.get("error", {}).get("message") if isinstance(data, dict) else str(data)[:300]
+            self._send_json(status, {"error": {"message": msg or f"LLM HTTP {status}"}})
+            return
+
+        choices = (data.get("choices") or []) if isinstance(data, dict) else []
+        raw_text = ""
+        if choices and isinstance(choices[0], dict):
+            msg_obj = choices[0].get("message") or {}
+            raw_text = str(msg_obj.get("content") or "")
+        enhanced = clean_enhanced_prompt(raw_text)
+        if not enhanced:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": "LLM returned an empty prompt."}})
+            return
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "enhanced": enhanced,
+                "model": str((data.get("model") if isinstance(data, dict) else "") or model),
+                "elapsed": round(time.monotonic() - t0, 2),
+            },
+        )
+
     def do_GET(self) -> None:
         path = urllib.parse.urlsplit(self.path).path
         if path in ("/", "/index.html"):
@@ -575,8 +773,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                 {
                     "default_gufo_url": self.server.default_gufo_url,
                     "default_unsloth_url": self.server.default_unsloth_url,
+                    "default_llm_url": self.server.default_llm_url,
                 },
             )
+            return
+
+        if path == "/api/llm/models":
+            self._handle_llm_models()
             return
 
         if path == "/api/health":
@@ -628,6 +831,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/save":
             self._handle_save()
+            return
+        if path == "/api/llm/enhance":
+            self._handle_llm_enhance()
             return
         if path not in ("/api/edit", "/api/generate"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"Unknown path: {path}"}})

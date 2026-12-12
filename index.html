@@ -494,14 +494,26 @@
             <div class="section-title"><span id="genFormatTitle"></span></div>
             <div class="card">
               <div class="aspect-grid" id="genAspectGrid">
-                <button data-gsize="1024x1024" class="active">1:1</button>
-                <button data-gsize="1280x768">16:9</button>
-                <button data-gsize="768x1280">9:16</button>
-                <button data-gsize="1280x864">3:2</button>
-                <button data-gsize="864x1280">2:3</button>
-                <button data-gsize="1024x768">4:3</button>
-                <button data-gsize="768x1024">3:4</button>
+                <button data-gsize="1:1" class="active">1:1</button>
+                <button data-gsize="16:9">16:9</button>
+                <button data-gsize="9:16">9:16</button>
+                <button data-gsize="3:2">3:2</button>
+                <button data-gsize="2:3">2:3</button>
+                <button data-gsize="4:3">4:3</button>
+                <button data-gsize="3:4">3:4</button>
                 <button data-gsize="custom" id="genCustomBtn"></button>
+              </div>
+              <div class="row" id="genMpRow">
+                <span class="hint" id="lblGenMp"></span>
+                <select id="genMpSelect" style="padding:4px 7px;font-size:11.5px;">
+                  <option value="1.0" selected>1.0 MP (~1024²)</option>
+                  <option value="1.5">1.5 MP (~1248²)</option>
+                  <option value="2.0">2.0 MP (~1440²)</option>
+                  <option value="2.5">2.5 MP (~1600²)</option>
+                  <option value="3.0">3.0 MP (~1760²)</option>
+                  <option value="3.5">3.5 MP (~1920²)</option>
+                  <option value="4.0">4.0 MP (2048²)</option>
+                </select>
               </div>
               <div class="row-2 hidden" id="genCustomSizeRow">
                 <input type="number" id="genCustomW" value="1024" min="32" max="4096" step="32">
@@ -601,8 +613,12 @@
                   <select id="tileBudgetSelect" style="padding:4px 7px;font-size:11.5px;">
                     <option value="589824">0.6 MP (~768²)</option>
                     <option value="1048576" selected>1.0 MP (1024²)</option>
-                    <option value="1556480">1.5 MP (~1248²)</option>
-                    <option value="1982464">2.0 MP (~1408²)</option>
+                    <option value="1572864">1.5 MP (~1248²)</option>
+                    <option value="2097152">2.0 MP (~1440²)</option>
+                    <option value="2621440">2.5 MP (~1600²)</option>
+                    <option value="3145728">3.0 MP (~1760²)</option>
+                    <option value="3670016">3.5 MP (~1920²)</option>
+                    <option value="4194304">4.0 MP (2048²)</option>
                   </select>
                 </div>
                 <div class="tile-snap-grid">
@@ -679,8 +695,14 @@
             <span class="hint" id="editSizeTitle"></span>
             <select id="sizePreset">
               <option value="auto" id="optSizeAuto"></option>
-              <option value="auto_hd" id="optSizeAutoHd"></option>
               <option value="native" id="optSizeNative"></option>
+              <option value="mp_1.0" id="optSizeMp10"></option>
+              <option value="mp_1.5" id="optSizeMp15"></option>
+              <option value="mp_2.0" id="optSizeMp20"></option>
+              <option value="mp_2.5" id="optSizeMp25"></option>
+              <option value="mp_3.0" id="optSizeMp30"></option>
+              <option value="mp_3.5" id="optSizeMp35"></option>
+              <option value="mp_4.0" id="optSizeMp40"></option>
               <option value="1024x1024">1024 × 1024</option>
               <option value="1280x768">1280 × 768</option>
               <option value="1536x864">1536 × 864</option>
@@ -693,6 +715,42 @@
               <input type="number" id="customH" value="1024" min="32" max="4096" step="32">
             </div>
             <span class="hint" id="resolvedSizeHint"></span>
+          </div>
+        </div>
+
+        <!-- ========== SHARED LLM PROMPT ENHANCER ========== -->
+        <div class="section" id="enhancerSection">
+          <div class="section-title">
+            <span id="enhancerTitle"></span>
+            <span id="llmStatusBadge" style="font-weight:400;text-transform:none;color:var(--muted);"></span>
+          </div>
+          <div class="card">
+            <select id="llmStyleSelect"></select>
+            <input type="text" id="llmCustomStyle">
+            <div class="row" style="gap:6px;">
+              <button id="enhanceBtn" class="accent-soft" style="flex:1;justify-content:center;"></button>
+              <button id="revertPromptBtn" disabled></button>
+            </div>
+            <details id="llmSettingsDetails">
+              <summary id="llmSettingsSummary"></summary>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:7px;">
+                <div class="row" style="gap:5px;">
+                  <input type="text" id="llmUrl" placeholder="http://127.0.0.1:8101" style="flex:1;min-width:0;">
+                  <button id="llmCheckBtn" style="padding:5px 8px;"></button>
+                </div>
+                <div class="row" style="gap:5px;">
+                  <select id="llmModelSelect" style="flex:1;min-width:0;">
+                    <option value="">Model: Auto</option>
+                  </select>
+                  <input type="password" id="llmToken" style="width:96px;" autocomplete="off">
+                </div>
+                <label class="check-row">
+                  <input type="checkbox" id="llmVisionCheck" checked>
+                  <span id="lblLlmVision"></span>
+                </label>
+                <div class="hint" id="llmEndpointHint"></div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -849,6 +907,7 @@
       genPromptTitle: "Prompt",
       genPromptPh: "e.g. A sleeping ginger cat on a sunlit wooden windowsill, warm morning light, 50mm film photography…",
       genFormatTitle: "Aspect Ratio & Size",
+      lblGenMp: "Target resolution (MP)",
       custom: "Custom",
       widthPh: "Width",
       heightPh: "Height",
@@ -917,12 +976,46 @@
       addRef: "+ Image",
       extraRefsEmpty: "Optional: object or style reference image.",
       editSizeTitle: "Output size (Edit / Outpaint)",
-      optSizeAuto: "Auto (match canvas, 32-grid, max ~1024²)",
-      optSizeAutoHd: "Auto HD (match canvas, max ~1.5 MP)",
+      optSizeAuto: "Auto (match canvas, max ~1.0 MP)",
       optSizeNative: "Exact canvas size (32-grid)",
+      optSizeMp: (mp) => `Target ${mp} MP (auto aspect — scale up/down)`,
       optSizeCustom: "Custom",
-      targetSize: (w, h) => `Target resolution: ${w} × ${h} px`,
+      targetSize: (w, h) => `Target resolution: ${w} × ${h} px (${((w * h) / 1000000).toFixed(2)} MP)`,
       loraTitle: "LoRA Adapters",
+      enhancerTitle: "✨ Prompt Enhancer (LLM)",
+      llmSettingsSummary: "LLM Endpoint (Local / LAN, Vision…)",
+      llmCustomStylePh: "Optional custom vibe (e.g. rainy evening, 85mm, worn denim)…",
+      llmTokenPh: "Key (opt.)",
+      llmUrlTitle: "Any OpenAI-compatible LLM server URL (localhost or LAN, e.g. http://192.168.1.50:8101)",
+      lblLlmVision: "👁 Send canvas image in Edit/Outpaint (Vision)",
+      llmEndpointHint: "Works with any OpenAI-compatible server on localhost or LAN (Gufo, Ollama, llama.cpp, vLLM).",
+      enhanceBtn: "✨ Enhance Prompt",
+      enhancingBtn: "⏳ Enhancing…",
+      revertPrompt: "↶ Revert",
+      revertPromptTitle: "Restore your original prompt before enhancement",
+      llmOffline: "Offline",
+      llmChecking: "Checking…",
+      llmDone: (s, m) => `Prompt enhanced in ${s} s (${m}).`,
+      llmErrEmpty: "Enter a prompt first (or switch to Outpaint with an image loaded).",
+      styles: {
+        natural: "Natural · Photorealistic",
+        neutral_bright: "Neutral · Bright & Cheerful",
+        melancholic: "Melancholic · Moody",
+        cinematic: "Cinematic · 35mm Film",
+        bw_50s: "B&W · 1950s Vintage Film",
+        medieval_gritty: "Medieval · Authentic & Unromanticized",
+        fantasy: "Fantasy · Classic & Vibrant",
+        dark_fantasy: "Dark Fantasy",
+        dark_gothic: "Dark Gothic",
+        post_apocalypse: "Post-Apocalyptic · Dystopian",
+        futuristic: "Futuristic · Sci-Fi",
+        cyberpunk_neon: "Cyberpunk · Neon Rain",
+        anime: "Anime · Japanese Style",
+        western_cartoon: "Western Cartoon · Comic",
+        painterly_oil: "Painterly · Oil & Canvas",
+        clean_edit: "Clean Edit / Inpaint",
+        translate_en: "Translate only → EN",
+      },
       loraRefreshTitle: "Reload LoRAs from Gufo server",
       loraNoneBadge: "(0 loaded)",
       loraCountBadge: (a, t) => `(${a}/${t} active)`,
@@ -1021,6 +1114,7 @@
       genPromptTitle: "Prompt",
       genPromptPh: "z. B. Eine schlafende rote Katze auf einer sonnigen Fensterbank, warmes Morgenlicht, analoge Fotografie, 50mm…",
       genFormatTitle: "Format & Auflösung",
+      lblGenMp: "Zielauflösung (MP)",
       custom: "Eigene",
       widthPh: "Breite",
       heightPh: "Höhe",
@@ -1089,12 +1183,46 @@
       addRef: "+ Bild",
       extraRefsEmpty: "Optional: Objekt/Stil als weitere Referenz.",
       editSizeTitle: "Ausgabegröße (Bearbeiten / Outpaint)",
-      optSizeAuto: "Auto (wie Canvas, 32er-Raster, max ~1024²)",
-      optSizeAutoHd: "Auto HD (wie Canvas, max ~1.5 MP)",
+      optSizeAuto: "Auto (wie Canvas, max ~1.0 MP)",
       optSizeNative: "Exakte Canvas-Größe (32er-Raster)",
+      optSizeMp: (mp) => `Ziel ${mp} MP (Seitenverhältnis beibehalten)`,
       optSizeCustom: "Benutzerdefiniert",
-      targetSize: (w, h) => `Zielauflösung: ${w} × ${h} px`,
+      targetSize: (w, h) => `Zielauflösung: ${w} × ${h} px (${((w * h) / 1000000).toFixed(2)} MP)`,
       loraTitle: "LoRA-Adapter",
+      enhancerTitle: "✨ Prompt-Enhancer (LLM)",
+      llmSettingsSummary: "LLM-Endpoint (Lokal / LAN, Vision…)",
+      llmCustomStylePh: "Optional eigener Stil/Vibe (z. B. Regenabend, 85mm, getragen)…",
+      llmTokenPh: "Key (opt.)",
+      llmUrlTitle: "Beliebige OpenAI-kompatible LLM-URL (lokal oder LAN, z. B. http://192.168.1.50:8101)",
+      lblLlmVision: "👁 Canvas-Bild bei Edit/Outpaint mitsenden (Vision)",
+      llmEndpointHint: "Funktioniert mit jedem OpenAI-kompatiblen Server lokal oder im LAN (Gufo, Ollama, llama.cpp, vLLM).",
+      enhanceBtn: "✨ Prompt verbessern",
+      enhancingBtn: "⏳ Verbessere…",
+      revertPrompt: "↶ Zurück",
+      revertPromptTitle: "Ursprünglichen Prompt vor dem Verbessern wiederherstellen",
+      llmOffline: "Offline",
+      llmChecking: "Prüfe…",
+      llmDone: (s, m) => `Prompt verbessert in ${s} s (${m}).`,
+      llmErrEmpty: "Bitte zuerst einen Prompt eingeben (oder bei Outpaint ein Bild laden).",
+      styles: {
+        natural: "Natural · Fotorealistisch",
+        neutral_bright: "Neutral · Freundlich & Hell",
+        melancholic: "Melancholisch · Moody",
+        cinematic: "Cinematic · 35mm Film",
+        bw_50s: "S/W · 50er-Jahre Vintage",
+        medieval_gritty: "Mittelalter · Authentisch & Ungeschönt",
+        fantasy: "Fantasy · Klassisch & Lebendig",
+        dark_fantasy: "Dark Fantasy",
+        dark_gothic: "Dark Gothic",
+        post_apocalypse: "Postapokalypse · Dystopie",
+        futuristic: "Futuristisch · Sci-Fi",
+        cyberpunk_neon: "Cyberpunk · Neon & Regen",
+        anime: "Anime · Japanischer Stil",
+        western_cartoon: "Westlicher Cartoon · Comic",
+        painterly_oil: "Malerei · Öl auf Leinwand",
+        clean_edit: "Clean Edit / Inpaint",
+        translate_en: "Nur übersetzen → EN",
+      },
       loraRefreshTitle: "LoRAs vom Gufo-Server neu laden",
       loraNoneBadge: "(0 geladen)",
       loraCountBadge: (a, t) => `(${a}/${t} aktiv)`,
@@ -1144,10 +1272,18 @@
     backend: localStorage.getItem("gufo_studio_backend") === "unsloth" ? "unsloth" : "gufo",
     defaultGufoUrl: "http://127.0.0.1:8094",
     defaultUnslothUrl: "http://127.0.0.1:8888",
+    defaultLlmUrl: "http://127.0.0.1:8101",
+    llmConnState: "idle",
+    llmModelName: "",
+    llmStyle: localStorage.getItem("gufo_llm_style") || "natural",
+    prevGenPrompt: null,
+    prevEditPrompt: null,
+    enhancing: false,
     view: "generate",
     connState: "checking", // checking | ok | warn | auth | err
     connModel: "",
-    genSizePreset: "1024x1024",
+    genSizePreset: "1:1",
+    genTargetMp: 1.0,
     loras: [],
     sourceImg: null,
     srcW: 0,
@@ -1282,6 +1418,7 @@
     $("genPromptTitle").textContent = t.genPromptTitle;
     $("genPromptInput").placeholder = t.genPromptPh;
     $("genFormatTitle").textContent = t.genFormatTitle;
+    $("lblGenMp").textContent = t.lblGenMp;
     $("genCustomBtn").textContent = t.custom;
     $("genCustomW").placeholder = t.widthPh;
     $("genCustomH").placeholder = t.heightPh;
@@ -1343,8 +1480,10 @@
 
     $("editSizeTitle").textContent = t.editSizeTitle;
     $("optSizeAuto").textContent = t.optSizeAuto;
-    $("optSizeAutoHd").textContent = t.optSizeAutoHd;
     $("optSizeNative").textContent = t.optSizeNative;
+    for (const [id, mp] of [["optSizeMp10", "1.0"], ["optSizeMp15", "1.5"], ["optSizeMp20", "2.0"], ["optSizeMp25", "2.5"], ["optSizeMp30", "3.0"], ["optSizeMp35", "3.5"], ["optSizeMp40", "4.0"]]) {
+      $(id).textContent = t.optSizeMp(mp);
+    }
     $("optSizeCustom").textContent = t.optSizeCustom;
     $("customW").placeholder = t.widthPh;
     $("customH").placeholder = t.heightPh;
@@ -1352,6 +1491,21 @@
     $("loraTitle").textContent = t.loraTitle;
     $("refreshLorasBtn").title = t.loraRefreshTitle;
     renderLoras();
+
+    $("enhancerTitle").textContent = t.enhancerTitle;
+    $("llmSettingsSummary").textContent = t.llmSettingsSummary;
+    $("llmCustomStyle").placeholder = t.llmCustomStylePh;
+    $("llmToken").placeholder = t.llmTokenPh;
+    $("llmUrl").title = t.llmUrlTitle;
+    $("llmCheckBtn").textContent = t.checkBtn;
+    $("lblLlmVision").textContent = t.lblLlmVision;
+    $("llmEndpointHint").textContent = t.llmEndpointHint;
+    $("enhanceBtn").textContent = state.enhancing ? t.enhancingBtn : t.enhanceBtn;
+    $("revertPromptBtn").textContent = t.revertPrompt;
+    $("revertPromptBtn").title = t.revertPromptTitle;
+    renderLlmStyles();
+    renderLlmStatus();
+    updateRevertBtn();
 
     $("advSummary").textContent = t.advSummary;
     $("lblSteps").textContent = t.lblSteps;
@@ -1501,13 +1655,31 @@
     else { updateCanvasLayout(); renderActiveResult(); }
     updateSizeHint();
     updateToolbarButtons();
+    updateRevertBtn();
     showError("");
+  }
+
+  function fitAspectToMp(aspect, targetMp) {
+    const maxPx = 4718592; // 4.5 MP hard limit (FLUX Klein / Gufo)
+    const targetArea = Math.min(maxPx, Math.max(65536, targetMp * 1048576));
+    let w = snap32(Math.sqrt(targetArea * aspect));
+    let h = snap32(Math.sqrt(targetArea / aspect));
+    while (w * h > maxPx && (w > 64 || h > 64)) {
+      if (w >= h && w > 64) w -= 32;
+      else if (h > 64) h -= 32;
+      else break;
+    }
+    return { w, h };
   }
 
   function resolveOutputSize() {
     if (state.view === "generate") {
       if (state.genSizePreset === "custom") {
         return { w: snap32(parseInt($("genCustomW").value || "1024", 10)), h: snap32(parseInt($("genCustomH").value || "1024", 10)) };
+      }
+      if (state.genSizePreset.includes(":")) {
+        const [aw, ah] = state.genSizePreset.split(":").map(Number);
+        return fitAspectToMp(aw / ah, state.genTargetMp || 1.0);
       }
       const [w, h] = state.genSizePreset.split("x").map((n) => parseInt(n, 10));
       return { w, h };
@@ -1527,7 +1699,11 @@
       while (w * h > 4718592) { w = snap32(w * 0.9); h = snap32(h * 0.9); }
       return { w, h };
     }
-    const maxArea = preset === "auto_hd" ? 1500000 : 1048576;
+    if (preset.startsWith("mp_")) {
+      const targetMp = parseFloat(preset.slice(3)) || 1.0;
+      return fitAspectToMp(state.imgW / state.imgH, targetMp);
+    }
+    const maxArea = 1048576;
     const area = state.imgW * state.imgH;
     const scale = area > maxArea ? Math.sqrt(maxArea / area) : 1;
     return { w: snap32(state.imgW * scale), h: snap32(state.imgH * scale) };
@@ -1535,7 +1711,8 @@
 
   function updateSizeHint() {
     const { w, h } = resolveOutputSize();
-    $("genSizeHint").textContent = `${w} × ${h} px`;
+    const mp = ((w * h) / 1000000).toFixed(2);
+    $("genSizeHint").textContent = `${w} × ${h} px (${mp} MP)`;
     const tileOn = isTileActive();
     $("sizePreset").disabled = tileOn;
     $("resolvedSizeHint").textContent = tileOn
@@ -3427,9 +3604,14 @@
       state.genSizePreset = btn.dataset.gsize;
       document.querySelectorAll("#genAspectGrid button").forEach((b) => b.classList.toggle("active", b === btn));
       $("genCustomSizeRow").classList.toggle("hidden", state.genSizePreset !== "custom");
+      $("genMpRow").classList.toggle("hidden", state.genSizePreset === "custom");
       updateSizeHint();
     };
   });
+  $("genMpSelect").onchange = () => {
+    state.genTargetMp = parseFloat($("genMpSelect").value) || 1.0;
+    updateSizeHint();
+  };
   $("genCustomW").oninput = updateSizeHint;
   $("genCustomH").oninput = updateSizeHint;
 
@@ -3691,6 +3873,194 @@
     e.target.value = "";
   };
 
+  // --- LLM Prompt Enhancer (Local M1 / LAN M2) ---
+  const LLM_STYLE_PROMPTS = {
+    natural: "Authentic, natural photorealistic photography, realistic skin/material textures, natural ambient lighting, candid 50mm lens look, no artificial gloss.",
+    neutral_bright: "Bright, cheerful, balanced daylight atmosphere, clean natural colors, warm inviting mood, sharp natural photography.",
+    melancholic: "Melancholic, quiet, nostalgic atmosphere, soft overcast diffused light, muted desaturated palette, subtle poetic solitude.",
+    cinematic: "Cinematic 35mm anamorphic film still, shallow depth of field, motivated directional lighting, subtle film grain, rich color grading.",
+    bw_50s: "Classic 1950s black-and-white monochrome film photography, silver-gelatin tonal range, subtle organic film grain, vintage mid-century lens character and period atmosphere.",
+    medieval_gritty: "Historically grounded, unromanticized European Middle Ages: muddy uneven ground, coarse handwoven wool and raw linen, weathered crooked timber, woodsmoke haze, worn tools and tired realistic faces under overcast natural daylight — strictly no glossy Hollywood armor or romantic fantasy polish.",
+    fantasy: "Classic high-fantasy art and cinematic realism, vibrant natural daylight, rich sunlit landscapes, wondrous ancient architecture and intricate craft details, warm adventurous mood without grimdark horror.",
+    dark_fantasy: "Dark fantasy atmosphere, atmospheric mist, ancient weathered details, dramatic rim lighting, gritty painterly cinematic realism.",
+    dark_gothic: "Dark gothic aesthetic, dramatic chiaroscuro shadows, weathered stone and wrought iron, candlelit or moonlit mood, rich brooding romanticism.",
+    post_apocalypse: "Gritty post-apocalyptic dystopian realism, crumbling overgrown concrete ruins, rusted scavenged metal and patched gear, hazy muted overcast sky, quiet desolate survival atmosphere.",
+    futuristic: "Futuristic sci-fi visual design, sleek near-future architecture and technology, atmospheric volumetric lighting, clean cinematic framing.",
+    cyberpunk_neon: "Nocturnal cyberpunk city atmosphere, rain-slicked dark asphalt reflecting vivid neon signs, dense steam and atmospheric haze, analog-futuristic street grit, shallow cinematic depth of field.",
+    anime: "High-craft Japanese anime feature-film aesthetic, clean expressive linework, luminous cel shading, richly detailed hand-painted atmospheric background, cinematic anime composition.",
+    western_cartoon: "Expressive Western cartoon and graphic-novel illustration style, bold clean ink outlines, stylized dynamic proportions, vibrant flat-and-cel coloring, lively visual storytelling.",
+    painterly_oil: "Classical oil painting on textured canvas, expressive visible brushwork, layered impasto highlights, rich traditional fine-art lighting and harmonious color palette.",
+    clean_edit: "Precise, faithful edit instruction preserving the exact subject identity, camera angle, lighting, and all unedited areas of the original image.",
+    translate_en: "",
+  };
+
+  function renderLlmStyles() {
+    const sel = $("llmStyleSelect");
+    const styles = T().styles;
+    const cur = state.llmStyle in styles ? state.llmStyle : "natural";
+    sel.innerHTML = "";
+    for (const [id, label] of Object.entries(styles)) {
+      const opt = document.createElement("option");
+      opt.value = id; opt.textContent = label;
+      sel.appendChild(opt);
+    }
+    sel.value = cur;
+  }
+
+  function renderLlmStatus() {
+    const t = T();
+    const b = $("llmStatusBadge");
+    if (state.llmConnState === "ok") {
+      b.style.color = "var(--ok)";
+      b.textContent = "● " + (state.llmModelName || t.connected);
+    } else if (state.llmConnState === "checking") {
+      b.style.color = "var(--muted)";
+      b.textContent = t.llmChecking;
+    } else if (state.llmConnState === "err") {
+      b.style.color = "var(--danger)";
+      b.textContent = "● " + t.llmOffline;
+    } else {
+      b.style.color = "var(--muted)";
+      b.textContent = "";
+    }
+  }
+
+  function llmHeaders(extra = {}) {
+    const h = { "X-Llm-Url": $("llmUrl").value.trim() || state.defaultLlmUrl, ...extra };
+    const tok = $("llmToken").value.trim();
+    if (tok) h["X-Llm-Token"] = tok;
+    return h;
+  }
+
+  async function checkLlmConnection() {
+    const url = $("llmUrl").value.trim() || state.defaultLlmUrl;
+    localStorage.setItem("gufo_llm_url", url);
+    localStorage.setItem("gufo_llm_token", $("llmToken").value.trim());
+    state.llmConnState = "checking";
+    renderLlmStatus();
+    try {
+      const res = await fetch("/api/llm/models", { headers: llmHeaders() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const models = (data.data || []).map((m) => m.id).filter(Boolean);
+      const sel = $("llmModelSelect");
+      const saved = localStorage.getItem("gufo_llm_model") || sel.value;
+      sel.innerHTML = `<option value="">${T().modelAuto}</option>`;
+      for (const id of models) {
+        const opt = document.createElement("option");
+        opt.value = id; opt.textContent = id;
+        sel.appendChild(opt);
+      }
+      if (models.includes(saved)) sel.value = saved;
+      else if (models.length === 1) sel.value = models[0];
+      state.llmConnState = "ok";
+      state.llmModelName = sel.value || models[0] || "";
+    } catch {
+      state.llmConnState = "err";
+      state.llmModelName = "";
+    }
+    renderLlmStatus();
+  }
+
+  function updateRevertBtn() {
+    const prev = state.view === "generate" ? state.prevGenPrompt : state.prevEditPrompt;
+    $("revertPromptBtn").disabled = prev === null || state.enhancing;
+  }
+
+  function buildVisionSnapshot() {
+    if (state.view !== "edit" || !state.hasImage || !$("llmVisionCheck").checked) return "";
+    const maxSide = 768;
+    const scale = Math.min(1, maxSide / Math.max(state.imgW, state.imgH));
+    const w = Math.max(64, Math.round(state.imgW * scale));
+    const h = Math.max(64, Math.round(state.imgH * scale));
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    c.getContext("2d").drawImage(baseCanvas, 0, 0, w, h);
+    return c.toDataURL("image/jpeg", 0.82);
+  }
+
+  async function runPromptEnhance() {
+    const t = T();
+    const isGen = state.view === "generate";
+    const inputEl = isGen ? $("genPromptInput") : $("promptInput");
+    const raw = inputEl.value.trim();
+    const isOutpaint = !isGen && state.mode === "outpaint";
+    if (!raw && !(isOutpaint && state.hasImage)) {
+      showError(t.llmErrEmpty);
+      return;
+    }
+    showError("");
+    state.enhancing = true;
+    $("enhanceBtn").disabled = true;
+    $("enhanceBtn").textContent = t.enhancingBtn;
+    updateRevertBtn();
+    try {
+      const styleId = $("llmStyleSelect").value || "natural";
+      const payload = {
+        prompt: raw,
+        mode: isGen ? "generate" : state.mode,
+        style_id: styleId,
+        style_prompt: LLM_STYLE_PROMPTS[styleId] || "",
+        custom_style: $("llmCustomStyle").value.trim(),
+        model: $("llmModelSelect").value,
+        image_b64: buildVisionSnapshot(),
+      };
+      const res = await fetch("/api/llm/enhance", {
+        method: "POST",
+        headers: llmHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0, 240)}`); }
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      if (!data.enhanced) throw new Error("Empty response from LLM");
+
+      if (isGen) state.prevGenPrompt = inputEl.value;
+      else state.prevEditPrompt = inputEl.value;
+      inputEl.value = data.enhanced;
+      state.llmConnState = "ok";
+      if (data.model) state.llmModelName = data.model;
+      renderLlmStatus();
+      showInfo(T().llmDone(Number(data.elapsed || 0).toFixed(1), data.model || "LLM"));
+    } catch (err) {
+      state.llmConnState = "err";
+      renderLlmStatus();
+      showError(String(err.message || err));
+      $("llmSettingsDetails").open = true;
+    } finally {
+      state.enhancing = false;
+      $("enhanceBtn").disabled = false;
+      $("enhanceBtn").textContent = T().enhanceBtn;
+      updateRevertBtn();
+    }
+  }
+
+  $("enhanceBtn").onclick = runPromptEnhance;
+  $("revertPromptBtn").onclick = () => {
+    if (state.view === "generate" && state.prevGenPrompt !== null) {
+      $("genPromptInput").value = state.prevGenPrompt;
+      state.prevGenPrompt = null;
+    } else if (state.view !== "generate" && state.prevEditPrompt !== null) {
+      $("promptInput").value = state.prevEditPrompt;
+      state.prevEditPrompt = null;
+    }
+    updateRevertBtn();
+  };
+  $("llmStyleSelect").onchange = () => {
+    state.llmStyle = $("llmStyleSelect").value;
+    localStorage.setItem("gufo_llm_style", state.llmStyle);
+  };
+  $("llmCustomStyle").onchange = () => localStorage.setItem("gufo_llm_custom_style", $("llmCustomStyle").value.trim());
+  $("llmModelSelect").onchange = () => {
+    localStorage.setItem("gufo_llm_model", $("llmModelSelect").value);
+    if ($("llmModelSelect").value) { state.llmModelName = $("llmModelSelect").value; renderLlmStatus(); }
+  };
+  $("llmVisionCheck").onchange = () => localStorage.setItem("gufo_llm_vision", $("llmVisionCheck").checked ? "1" : "0");
+  $("llmCheckBtn").onclick = checkLlmConnection;
+  $("llmUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") checkLlmConnection(); });
+  $("llmToken").addEventListener("keydown", (e) => { if (e.key === "Enter") checkLlmConnection(); });
+
   $("runBtn").onclick = runGeneration;
   $("cancelBtn").onclick = () => { if (state.abortCtrl) state.abortCtrl.abort(); };
 
@@ -3745,15 +4115,22 @@
       const cfg = await (await fetch("/api/config")).json();
       if (cfg.default_gufo_url) state.defaultGufoUrl = cfg.default_gufo_url;
       if (cfg.default_unsloth_url) state.defaultUnslothUrl = cfg.default_unsloth_url;
+      if (cfg.default_llm_url) state.defaultLlmUrl = cfg.default_llm_url;
       const urlKey = state.backend === "unsloth" ? "unsloth_image_url" : "gufo_image_url";
       const fallback = state.backend === "unsloth" ? state.defaultUnslothUrl : state.defaultGufoUrl;
       $("gufoUrl").value = localStorage.getItem(urlKey) || fallback;
       $("apiToken").value = localStorage.getItem("unsloth_api_token") || "";
+      $("llmUrl").value = localStorage.getItem("gufo_llm_url") || state.defaultLlmUrl;
+      $("llmToken").value = localStorage.getItem("gufo_llm_token") || "";
+      $("llmCustomStyle").value = localStorage.getItem("gufo_llm_custom_style") || "";
+      const savedVis = localStorage.getItem("gufo_llm_vision");
+      if (savedVis !== null) $("llmVisionCheck").checked = savedVis === "1";
     } catch {}
     syncBackendControls();
     applyLanguage();
     setView("generate");
     checkConnection();
+    checkLlmConnection();
     loadSavedGallery();
   })();
 })();
