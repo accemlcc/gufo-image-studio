@@ -292,6 +292,7 @@ def main():
                 "n": 1,
                 "seed": 77,
                 "loras": [{"name": "fantasy_krea_v1", "scale": 0.85}],
+                "reference_images": ["data:image/png;base64," + base64.b64encode(TINY_PNG).decode()],
             }).encode(),
             headers={**u_hdrs, "Content-Type": "application/json"},
             method="POST",

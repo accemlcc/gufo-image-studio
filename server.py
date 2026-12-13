@@ -458,6 +458,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         loras = map_loras_to_unsloth(src.get("loras"))
         if loras is not None:
             req["loras"] = loras
+        refs = src.get("reference_images")
+        if isinstance(refs, list) and refs:
+            req["reference_images"] = [str(r) for r in refs[:9] if isinstance(r, str) and r.startswith("data:image/")]
         self._unsloth_run_generate(req)
 
     def _handle_unsloth_edit(self, body: bytes, content_type: str) -> None:

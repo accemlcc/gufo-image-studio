@@ -491,6 +491,7 @@
           <div class="gen-meta-bar">
             <span id="genMetaText"></span>
             <button id="sendToEditBtn" class="primary"></button>
+            <button id="useGenAsRefBtn" class="accent-soft"></button>
             <button id="genToVideoBtn" class="accent-soft"></button>
             <button id="genDownloadBtn"></button>
           </div>
@@ -605,6 +606,15 @@
               </div>
               <span class="hint" id="genSizeHint">1024 × 1024 px</span>
             </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title">
+              <span id="genRefsTitle"></span>
+              <button id="addGenRefBtn" type="button" style="padding:3px 8px;font-size:11px;"></button>
+              <input type="file" id="genRefFileInput" accept="image/*" multiple hidden>
+            </div>
+            <div class="extra-refs" id="genRefsList"></div>
           </div>
 
           <div class="section">
@@ -1163,6 +1173,10 @@
       extraRefsTitle: "Extra References (optional)",
       addRef: "+ Image",
       extraRefsEmpty: "Optional: object or style reference image.",
+      genRefsTitle: "Reference Images (optional)",
+      genRefsEmpty: "Optional: character/object/style refs (e.g. Image 1, Image 2 in prompt).",
+      useAsGenRef: "+ Gen Ref",
+      addedAsGenRef: "Added image as Generate reference.",
       editSizeTitle: "Output size (Edit / Outpaint)",
       optSizeAuto: "Auto (match canvas, max ~1.0 MP)",
       optSizeNative: "Exact canvas size (32-grid)",
@@ -1396,6 +1410,10 @@
       extraRefsTitle: "Extra-Referenzen (optional)",
       addRef: "+ Bild",
       extraRefsEmpty: "Optional: Objekt/Stil als weitere Referenz.",
+      genRefsTitle: "Referenzbilder (optional)",
+      genRefsEmpty: "Optional: Charakter-/Objekt-/Stil-Referenzen (z. B. Image 1, Image 2 im Prompt).",
+      useAsGenRef: "+ Gen-Ref",
+      addedAsGenRef: "Bild als Generate-Referenz hinzugefügt.",
       editSizeTitle: "Ausgabegröße (Bearbeiten / Outpaint)",
       optSizeAuto: "Auto (wie Canvas, max ~1.0 MP)",
       optSizeNative: "Exakte Canvas-Größe (32er-Raster)",
@@ -1535,6 +1553,7 @@
     undoStack: [],
     redoStack: [],
     extraRefs: [],
+    genRefs: [],
     history: [],
     activeHistIdx: -1,
     showingResult: false,
@@ -1671,6 +1690,10 @@
     $("genCustomH").placeholder = t.heightPh;
     $("genNegTitle").textContent = t.genNegTitle;
     $("genNegPromptInput").placeholder = t.genNegPh;
+    $("genRefsTitle").textContent = t.genRefsTitle;
+    $("addGenRefBtn").textContent = t.addRef;
+    $("useGenAsRefBtn").textContent = t.useAsGenRef;
+    renderGenRefs();
 
     $("editModeTitle").textContent = t.editModeTitle;
     $("modeBrushBtn").textContent = t.modeBrush;
@@ -3625,7 +3648,7 @@
 
     try {
       let res;
-      if (isGenView) {
+      if (isGenView && state.genRefs.length === 0) {
         const payload = {
           prompt: finalPrompt, size: sizeStr, response_format: "b64_json",
           background: bgVal, n: state.nVariants, seed: usedSeed,
@@ -3640,6 +3663,47 @@
           method: "POST",
           headers: backendHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
+          signal: state.abortCtrl.signal,
+        });
+      } else if (isGenView && state.backend === "unsloth") {
+        const payload = {
+          prompt: finalPrompt, size: sizeStr, response_format: "b64_json",
+          background: bgVal, n: state.nVariants, seed: usedSeed,
+          reference_images: state.genRefs.map((r) => r.dataUrl),
+        };
+        if (model) payload.model = model;
+        if (stepsVal) payload.steps = parseInt(stepsVal, 10);
+        if (guidanceVal) payload.guidance_scale = parseFloat(guidanceVal);
+        if (negVal) payload.negative_prompt = negVal;
+        if (lorasPayload !== null) payload.loras = lorasPayload;
+
+        res = await fetch("/api/generate", {
+          method: "POST",
+          headers: backendHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+          signal: state.abortCtrl.signal,
+        });
+      } else if (isGenView) {
+        const fd = new FormData();
+        fd.append("prompt", finalPrompt);
+        fd.append("size", sizeStr);
+        fd.append("response_format", "b64_json");
+        fd.append("background", bgVal);
+        fd.append("n", String(state.nVariants));
+        fd.append("seed", String(usedSeed));
+        fd.append("edit_mode", "full_edit");
+        if (model) fd.append("model", model);
+        if (stepsVal) fd.append("steps", stepsVal);
+        if (guidanceVal) fd.append("guidance_scale", guidanceVal);
+        if (negVal) fd.append("negative_prompt", negVal);
+        if (lorasPayload !== null) fd.append("loras", JSON.stringify(lorasPayload));
+        for (let i = 0; i < state.genRefs.length; i++) {
+          fd.append("image[]", state.genRefs[i].blob, state.genRefs[i].name || `ref_${i + 1}.png`);
+        }
+        res = await fetch("/api/edit", {
+          method: "POST",
+          headers: backendHeaders(),
+          body: fd,
           signal: state.abortCtrl.signal,
         });
       } else {
@@ -4216,6 +4280,14 @@
     }
     loadImageObj(entry.rawImg, true);
   };
+  $("useGenAsRefBtn").onclick = async () => {
+    if (state.activeHistIdx < 0 || state.genRefs.length >= 8) return;
+    const entry = state.history[state.activeHistIdx];
+    const blob = await (await fetch(entry.rawUrl)).blob();
+    state.genRefs.push({ name: `gen_${state.genRefs.length + 1}.png`, dataUrl: entry.rawUrl, blob });
+    renderGenRefs();
+    showInfo(T().addedAsGenRef);
+  };
   $("genDownloadBtn").onclick = () => $("downloadBtn").click();
 
   $("toolBrush").onclick = () => setTool("brush");
@@ -4446,32 +4518,38 @@
     }
   });
 
-  function renderExtraRefs() {
-    const list = $("extraRefsList");
+  function renderRefChips(listId, arr, emptyKey) {
+    const list = $(listId);
     list.innerHTML = "";
-    if (!state.extraRefs.length) {
-      list.innerHTML = `<span class="hint">${T().extraRefsEmpty}</span>`;
+    if (!arr.length) {
+      list.innerHTML = `<span class="hint">${T()[emptyKey]}</span>`;
       return;
     }
-    state.extraRefs.forEach((ref, idx) => {
+    arr.forEach((ref, idx) => {
       const chip = document.createElement("div"); chip.className = "ref-chip"; chip.title = ref.name;
       const img = document.createElement("img"); img.src = ref.dataUrl;
       const del = document.createElement("button"); del.textContent = "×";
-      del.onclick = () => { state.extraRefs.splice(idx, 1); renderExtraRefs(); };
+      del.onclick = () => { arr.splice(idx, 1); renderRefChips(listId, arr, emptyKey); };
       chip.appendChild(img); chip.appendChild(del); list.appendChild(chip);
     });
   }
-  $("addRefBtn").onclick = () => $("refFileInput").click();
-  $("refFileInput").onchange = (e) => {
-    for (const file of e.target.files) {
-      if (!file.type.startsWith("image/")) continue;
-      if (state.extraRefs.length >= 8) break;
-      const reader = new FileReader();
-      reader.onload = () => { state.extraRefs.push({ name: file.name, dataUrl: reader.result, blob: file }); renderExtraRefs(); };
-      reader.readAsDataURL(file);
-    }
-    e.target.value = "";
-  };
+  function renderExtraRefs() { renderRefChips("extraRefsList", state.extraRefs, "extraRefsEmpty"); }
+  function renderGenRefs() { renderRefChips("genRefsList", state.genRefs, "genRefsEmpty"); }
+  function bindRefPicker(btnId, inputId, arr, renderFn) {
+    $(btnId).onclick = () => $(inputId).click();
+    $(inputId).onchange = (e) => {
+      for (const file of e.target.files) {
+        if (!file.type.startsWith("image/")) continue;
+        if (arr.length >= 8) break;
+        const reader = new FileReader();
+        reader.onload = () => { arr.push({ name: file.name, dataUrl: reader.result, blob: file }); renderFn(); };
+        reader.readAsDataURL(file);
+      }
+      e.target.value = "";
+    };
+  }
+  bindRefPicker("addRefBtn", "refFileInput", state.extraRefs, renderExtraRefs);
+  bindRefPicker("addGenRefBtn", "genRefFileInput", state.genRefs, renderGenRefs);
 
   // --- LLM Prompt Enhancer (Local M1 / LAN M2) ---
   const LLM_STYLE_PROMPTS = {
@@ -4572,6 +4650,7 @@
   function buildVisionSnapshot() {
     if (!$("llmVisionCheck").checked) return "";
     if (state.view === "video") return state.videoFirstFrame || "";
+    if (state.view === "generate") return state.genRefs[0]?.dataUrl || "";
     if (state.view !== "edit" || !state.hasImage) return "";
     const maxSide = 768;
     const scale = Math.min(1, maxSide / Math.max(state.imgW, state.imgH));
