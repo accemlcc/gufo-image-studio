@@ -429,7 +429,10 @@
     </div>
     <div class="conn-group hidden" id="vidConnGroup">
       <input type="text" id="videoUrl" value="http://127.0.0.1:8099" style="width:175px;">
-      <select id="videoModelSelect" style="width:180px;">
+      <select id="videoModelSelect" style="width:195px;">
+        <option value="minimax-h3-turbo-544">minimax-h3-turbo-544</option>
+        <option value="minimax-h3-turbo">minimax-h3-turbo</option>
+        <option value="minimax-h3-turbo-fullres">minimax-h3-turbo-fullres</option>
         <option value="minimax-h3-fast">minimax-h3-fast</option>
         <option value="minimax-h3-exact">minimax-h3-exact</option>
         <option value="minimax-h3-aggressive">minimax-h3-aggressive</option>
@@ -830,15 +833,26 @@
                   <span class="hint" id="lblVideoSize"></span>
                   <select id="videoSizeSelect">
                     <option value="512x512">512 × 512</option>
-                    <option value="1344x768">1344 × 768</option>
+                    <option value="960x544">960 × 544 (16:9)</option>
+                    <option value="1344x768">1344 × 768 (16:9)</option>
                   </select>
                 </div>
                 <div class="section">
-                  <span class="hint">Seed</span>
-                  <div class="row" style="gap:4px;">
-                    <input type="number" id="videoSeedInput" min="0" placeholder="Random" style="width:100%;">
-                    <button id="videoRandSeedBtn" style="padding:5px 7px;" type="button">🎲</button>
-                  </div>
+                  <span class="hint" id="lblVideoSteps">Steps</span>
+                  <select id="videoStepsSelect">
+                    <option value="">Auto (Preset)</option>
+                    <option value="4">4 (Turbo 4-step)</option>
+                    <option value="6">6 (Turbo 6-step)</option>
+                    <option value="8">8 (Turbo HQ)</option>
+                    <option value="20">20 (Fast)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="section" style="margin-top:6px;">
+                <span class="hint">Seed</span>
+                <div class="row" style="gap:4px;">
+                  <input type="number" id="videoSeedInput" min="0" placeholder="Random" style="width:100%;">
+                  <button id="videoRandSeedBtn" style="padding:5px 7px;" type="button">🎲</button>
                 </div>
               </div>
 
@@ -1034,7 +1048,7 @@
       videoParamsTitle: "Video Settings",
       lblVideoSize: "Resolution",
       lblVideoDuration: "Duration",
-      videoParamsHint: "fast: ~1.5–13 min (streaming weights, ~48 GB peak RAM). Keyframes set the aspect ratio automatically.",
+      videoParamsHint: "Turbo LoRA presets: 4–6 steps at 512×512, 960×544, or 1344×768 (~40–48 GB peak RAM). fast: 20 steps. Keyframes set the aspect ratio automatically.",
       videoKeyframesTitle: "Keyframes (Optional)",
       lblFirstFrame: "First Frame",
       lblLastFrame: "Last Frame",
@@ -1271,7 +1285,7 @@
       videoParamsTitle: "Video-Einstellungen",
       lblVideoSize: "Auflösung",
       lblVideoDuration: "Dauer",
-      videoParamsHint: "fast: ~1.5–13 min (streamende Gewichte, ~48 GB Peak-RAM). Keyframes geben automatisch das Seitenverhältnis vor.",
+      videoParamsHint: "Turbo-LoRA-Presets: 4–6 Steps bei 512×512, 960×544 oder 1344×768 (~40–48 GB Peak-RAM). fast: 20 Steps. Keyframes geben das Seitenverhältnis vor.",
       videoKeyframesTitle: "Keyframes (Optional)",
       lblFirstFrame: "Startbild (First)",
       lblLastFrame: "Endbild (Last)",
@@ -4002,6 +4016,7 @@
           });
           sel.value = uniq.includes(prev) ? prev : uniq[0];
           state.videoConnModel = sel.value;
+          syncVideoSizeForModel(sel.value);
         }
       }
       state.videoConnState = "ok";
@@ -4071,6 +4086,20 @@
     } catch {}
   }
 
+  async function ensureImageDataUrl(src) {
+    if (!src) return null;
+    if (src.startsWith("data:")) return src;
+    const res = await fetch(src);
+    if (!res.ok) throw new Error(`Failed to load keyframe image (HTTP ${res.status})`);
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ""));
+      r.onerror = () => reject(new Error("Failed to encode keyframe as base64"));
+      r.readAsDataURL(blob);
+    });
+  }
+
   async function runVideoGeneration() {
     const t = T();
     const prompt = $("videoPromptInput").value.trim();
@@ -4084,15 +4113,18 @@
     const seconds = state.videoSeconds || 5;
     const seedRaw = $("videoSeedInput").value.trim();
     const usedSeed = seedRaw ? parseInt(seedRaw, 10) : Math.floor(Math.random() * 2147483647);
+    const stepsRaw = $("videoStepsSelect").value;
+    const gufoOpts = { seed: usedSeed };
+    if (stepsRaw) gufoOpts.steps = parseInt(stepsRaw, 10);
 
-    const payload = { model, prompt, size, seconds, gufo: { seed: usedSeed } };
-    if (state.videoFirstFrame) payload.first_frame = state.videoFirstFrame;
-    if (state.videoLastFrame) payload.last_frame = state.videoLastFrame;
+    const payload = { model, prompt, size, seconds, gufo: gufoOpts };
 
     $("runBtn").disabled = true;
     state.videoJobCancelled = false;
     const t0 = performance.now();
     try {
+      if (state.videoFirstFrame) payload.first_frame = await ensureImageDataUrl(state.videoFirstFrame);
+      if (state.videoLastFrame) payload.last_frame = await ensureImageDataUrl(state.videoLastFrame);
       const res = await fetch("/api/video/generate", {
         method: "POST",
         headers: videoHeaders({ "Content-Type": "application/json" }),
@@ -4176,12 +4208,54 @@
   $("tabVideo").onclick = () => setView("video");
   $("checkVideoConnBtn").onclick = checkVideoConnection;
   $("videoUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") checkVideoConnection(); });
+  function syncVideoSizeForModel(model) {
+    const sizeSel = $("videoSizeSelect");
+    if (model === "minimax-h3-turbo-544") {
+      sizeSel.value = "960x544";
+    } else if (model === "minimax-h3-turbo-fullres" || model === "minimax-h3-fullres") {
+      sizeSel.value = "1344x768";
+    } else if (model === "minimax-h3-turbo" || model === "minimax-h3-fast" || model === "minimax-h3-exact" || model === "minimax-h3-aggressive") {
+      sizeSel.value = "512x512";
+    }
+    updateSizeHint();
+  }
+  function syncVideoModelForSize(size) {
+    const sel = $("videoModelSelect");
+    const cur = sel.value || "";
+    const hasOpt = (v) => [...sel.options].some((o) => o.value === v);
+    let next = null;
+    if (cur.startsWith("minimax-h3-turbo")) {
+      if (size === "960x544" && hasOpt("minimax-h3-turbo-544")) next = "minimax-h3-turbo-544";
+      else if (size === "1344x768" && hasOpt("minimax-h3-turbo-fullres")) next = "minimax-h3-turbo-fullres";
+      else if (size === "512x512" && hasOpt("minimax-h3-turbo")) next = "minimax-h3-turbo";
+    } else if (size === "960x544" && hasOpt("minimax-h3-turbo-544")) {
+      next = "minimax-h3-turbo-544";
+    } else if (size === "1344x768" && cur !== "minimax-h3" && hasOpt("minimax-h3-fullres")) {
+      next = "minimax-h3-fullres";
+    } else if (size === "512x512" && cur === "minimax-h3-fullres" && hasOpt("minimax-h3-fast")) {
+      next = "minimax-h3-fast";
+    }
+    if (next && next !== cur) {
+      sel.value = next;
+      localStorage.setItem("gufo_video_model", next);
+      state.videoConnModel = next;
+      renderVideoConnStatus();
+    }
+  }
   $("videoModelSelect").onchange = () => {
     localStorage.setItem("gufo_video_model", $("videoModelSelect").value);
     state.videoConnModel = $("videoModelSelect").value;
+    syncVideoSizeForModel($("videoModelSelect").value);
     renderVideoConnStatus();
   };
-  $("videoSizeSelect").onchange = updateSizeHint;
+  $("videoSizeSelect").onchange = () => {
+    syncVideoModelForSize($("videoSizeSelect").value);
+    updateSizeHint();
+  };
+  $("videoStepsSelect").value = localStorage.getItem("gufo_video_steps") || "";
+  $("videoStepsSelect").onchange = () => {
+    localStorage.setItem("gufo_video_steps", $("videoStepsSelect").value);
+  };
   $("videoRandSeedBtn").onclick = () => { $("videoSeedInput").value = String(Math.floor(Math.random() * 2147483647)); };
   $("videoSecondsRange").oninput = () => {
     const v = $("videoSecondsRange").value;
