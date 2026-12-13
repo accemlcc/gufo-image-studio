@@ -135,6 +135,47 @@
     font-size: 12px; color: var(--muted);
   }
 
+  /* Video view showcase & keyframes */
+  .video-preview-wrap {
+    display: none; flex-direction: column; align-items: center; gap: 12px;
+    max-width: 100%; max-height: 100%;
+  }
+  .video-preview-wrap.visible { display: flex; }
+  .video-preview-wrap video {
+    max-width: calc(100vw - 440px); max-height: calc(100vh - 200px);
+    border-radius: 8px; border: 1px solid var(--border);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.55); background: #000; display: block;
+  }
+  .video-job-card {
+    display: none; flex-direction: column; gap: 10px;
+    width: min(460px, 92%); padding: 20px 22px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: rgba(22,25,34,0.88); box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+  }
+  .video-job-card.visible { display: flex; }
+  .video-pbar { width: 100%; height: 8px; background: #1e2330; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .video-pfill { height: 100%; width: 0%; background: var(--accent); transition: width 0.4s ease; }
+  .dur-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+  .dur-pills button { padding: 4px 8px; font-size: 11px; flex: 1; justify-content: center; }
+  .dur-pills button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .kf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kf-box {
+    border: 1px dashed var(--border); border-radius: 8px; padding: 6px;
+    background: var(--panel2); display: flex; flex-direction: column; gap: 5px; align-items: center;
+  }
+  .kf-thumb {
+    width: 100%; height: 74px; border-radius: 5px; object-fit: cover;
+    background: #10131a; display: none;
+  }
+  .kf-thumb.visible { display: block; }
+  .kf-empty {
+    width: 100%; height: 74px; border-radius: 5px; background: #10131a;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 11px; text-align: center; padding: 4px;
+  }
+  .hist-thumb.vid-thumb { width: 76px; display: flex; align-items: center; justify-content: center; background: #0d1017; }
+  .hist-thumb.vid-thumb video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+
   /* Edit view canvas */
   .dropzone {
     width: min(560px, 90%); padding: 42px 28px;
@@ -369,9 +410,10 @@
     <div class="view-tabs" role="tablist">
       <button class="view-tab active" id="tabGenerate" data-view="generate"></button>
       <button class="view-tab" id="tabEdit" data-view="edit"></button>
+      <button class="view-tab" id="tabVideo" data-view="video"></button>
     </div>
     <div class="spacer"></div>
-    <div class="conn-group">
+    <div class="conn-group" id="imgConnGroup">
       <select id="backendSelect" style="width:128px;">
         <option value="gufo">Gufo</option>
         <option value="unsloth">Unsloth Studio</option>
@@ -384,6 +426,20 @@
       </select>
       <button id="checkConnBtn"></button>
       <span id="statusPill" class="status-pill"><span class="status-dot"></span><span id="statusText">…</span></span>
+    </div>
+    <div class="conn-group hidden" id="vidConnGroup">
+      <input type="text" id="videoUrl" value="http://127.0.0.1:8099" style="width:175px;">
+      <select id="videoModelSelect" style="width:180px;">
+        <option value="minimax-h3-fast">minimax-h3-fast</option>
+        <option value="minimax-h3-exact">minimax-h3-exact</option>
+        <option value="minimax-h3-aggressive">minimax-h3-aggressive</option>
+        <option value="minimax-h3-fullres">minimax-h3-fullres</option>
+        <option value="minimax-h3">minimax-h3</option>
+      </select>
+      <button id="checkVideoConnBtn"></button>
+      <span id="videoStatusPill" class="status-pill"><span class="status-dot"></span><span id="videoStatusText">…</span></span>
+    </div>
+    <div class="conn-group">
       <div class="lang-switch" title="Language / Sprache">
         <button class="lang-btn active" id="langEn" data-lang="en">EN</button>
         <button class="lang-btn" id="langDe" data-lang="de">DE</button>
@@ -435,6 +491,7 @@
           <div class="gen-meta-bar">
             <span id="genMetaText"></span>
             <button id="sendToEditBtn" class="primary"></button>
+            <button id="genToVideoBtn" class="accent-soft"></button>
             <button id="genDownloadBtn"></button>
           </div>
         </div>
@@ -469,9 +526,36 @@
         </div>
       </div>
 
+      <!-- Stage for VIDEO view -->
+      <div class="stage-wrap hidden" id="videoStage">
+        <div class="gen-placeholder" id="videoPlaceholder">
+          <h2 id="videoEmptyTitle"></h2>
+          <p id="videoEmptyDesc"></p>
+        </div>
+        <div class="video-job-card" id="videoJobCard">
+          <div class="row">
+            <strong id="videoJobStatusTitle"></strong>
+            <span class="hint" id="videoJobPct">0%</span>
+          </div>
+          <div class="video-pbar"><div class="video-pfill" id="videoJobFill"></div></div>
+          <div class="row">
+            <span class="hint" id="videoJobMeta"></span>
+            <button id="videoCancelJobBtn" class="danger" style="padding:4px 10px;font-size:11px;"></button>
+          </div>
+        </div>
+        <div class="video-preview-wrap" id="videoPreviewWrap">
+          <video id="videoPlayer" controls loop autoplay playsinline></video>
+          <div class="gen-meta-bar">
+            <span id="videoMetaText"></span>
+            <button id="videoDownloadBtn" class="primary"></button>
+          </div>
+        </div>
+      </div>
+
       <!-- Shared gallery strip -->
       <div class="bottom-bar">
         <div class="history-strip" id="historyStrip"></div>
+        <button id="editToVideoBtn" class="accent-soft hidden" disabled></button>
         <button id="useAsBaseBtn" class="hidden" disabled></button>
         <button id="downloadBtn" disabled class="primary"></button>
       </div>
@@ -718,6 +802,84 @@
           </div>
         </div>
 
+        <!-- ========== VIDEO VIEW CONTROLS ========== -->
+        <div id="videoControls" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="section">
+            <div class="section-title">
+              <span id="videoPromptTitle"></span>
+              <span style="font-weight:400;text-transform:none;">Ctrl+Enter</span>
+            </div>
+            <textarea id="videoPromptInput" style="min-height:110px;"></textarea>
+          </div>
+
+          <div class="section">
+            <div class="section-title"><span id="videoParamsTitle"></span></div>
+            <div class="card">
+              <div class="row-2">
+                <div class="section">
+                  <span class="hint" id="lblVideoSize"></span>
+                  <select id="videoSizeSelect">
+                    <option value="512x512">512 × 512</option>
+                    <option value="1344x768">1344 × 768</option>
+                  </select>
+                </div>
+                <div class="section">
+                  <span class="hint">Seed</span>
+                  <div class="row" style="gap:4px;">
+                    <input type="number" id="videoSeedInput" min="0" placeholder="Random" style="width:100%;">
+                    <button id="videoRandSeedBtn" style="padding:5px 7px;" type="button">🎲</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="slider-row">
+                <div class="row">
+                  <span class="hint" id="lblVideoDuration"></span>
+                  <span class="hint" id="videoDurationVal">5 s</span>
+                </div>
+                <input type="range" id="videoSecondsRange" min="5" max="14.375" step="0.125" value="5">
+                <div class="dur-pills" id="videoDurPills">
+                  <button type="button" data-sec="1">1s</button>
+                  <button type="button" data-sec="5" class="active">5s</button>
+                  <button type="button" data-sec="8">8s</button>
+                  <button type="button" data-sec="10">10s</button>
+                  <button type="button" data-sec="14.375">14.4s</button>
+                </div>
+              </div>
+              <div class="hint" id="videoParamsHint"></div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title"><span id="videoKeyframesTitle"></span></div>
+            <div class="card">
+              <div class="kf-grid">
+                <div class="kf-box">
+                  <span class="hint" id="lblFirstFrame"></span>
+                  <img id="videoFirstImg" class="kf-thumb" alt="First frame">
+                  <div id="videoFirstEmpty" class="kf-empty">Optional</div>
+                  <div class="row" style="gap:4px;width:100%;">
+                    <button id="pickFirstFrameBtn" type="button" style="flex:1;justify-content:center;padding:4px 6px;font-size:11px;"></button>
+                    <button id="clearFirstFrameBtn" type="button" style="padding:4px 6px;font-size:11px;" disabled>✕</button>
+                  </div>
+                  <input type="file" id="firstFrameInput" accept="image/png,image/jpeg,image/webp" hidden>
+                </div>
+                <div class="kf-box">
+                  <span class="hint" id="lblLastFrame"></span>
+                  <img id="videoLastImg" class="kf-thumb" alt="Last frame">
+                  <div id="videoLastEmpty" class="kf-empty">Optional</div>
+                  <div class="row" style="gap:4px;width:100%;">
+                    <button id="pickLastFrameBtn" type="button" style="flex:1;justify-content:center;padding:4px 6px;font-size:11px;"></button>
+                    <button id="clearLastFrameBtn" type="button" style="padding:4px 6px;font-size:11px;" disabled>✕</button>
+                  </div>
+                  <input type="file" id="lastFrameInput" accept="image/png,image/jpeg,image/webp" hidden>
+                </div>
+              </div>
+              <span class="hint" id="videoKfHint"></span>
+            </div>
+          </div>
+        </div>
+
         <!-- ========== SHARED LLM PROMPT ENHANCER ========== -->
         <div class="section" id="enhancerSection">
           <div class="section-title">
@@ -755,7 +917,7 @@
         </div>
 
         <!-- ========== SHARED LoRA PANEL ========== -->
-        <div class="section">
+        <div class="section" id="loraSection">
           <div class="section-title">
             <span><span id="loraTitle"></span> <span id="loraCountBadge" style="font-weight:400;"></span></span>
             <button id="refreshLorasBtn" style="padding:2px 7px;font-size:11px;">↻</button>
@@ -764,7 +926,7 @@
         </div>
 
         <!-- ========== SHARED ADVANCED SETTINGS ========== -->
-        <details>
+        <details id="advDetails">
           <summary id="advSummary"></summary>
           <div class="card" style="margin-top:8px;">
             <div class="row-2">
@@ -813,7 +975,7 @@
       <div class="sidebar-footer">
         <div id="infoBox" class="info-box"></div>
         <div id="errorBox" class="error-box"></div>
-        <div class="row">
+        <div class="row" id="variantsRow">
           <span class="hint" id="lblVariants"></span>
           <div class="n-pills" id="nPills">
             <button data-n="1" class="active">1</button>
@@ -853,6 +1015,32 @@
     en: {
       tabGenerate: "✨ Generate",
       tabEdit: "🖌️ Edit & Outpaint",
+      tabVideo: "🎬 Video",
+      videoUrlTitle: "Backend video server URL (gufo serve video)",
+      videoEmptyTitle: "MiniMax H3 Video Generation",
+      videoEmptyDesc: "Describe motion, camera movement, lighting, and atmosphere — or send an image from Generate/Edit as First Frame.",
+      videoPromptTitle: "Video Prompt",
+      videoPromptPh: "e.g. A red fox walking slowly through fresh snow, pausing to listen, soft morning light, gentle camera tracking shot…",
+      videoParamsTitle: "Video Settings",
+      lblVideoSize: "Resolution",
+      lblVideoDuration: "Duration",
+      videoParamsHint: "fast: ~1.5–13 min (streaming weights, ~48 GB peak RAM). Keyframes set the aspect ratio automatically.",
+      videoKeyframesTitle: "Keyframes (Optional)",
+      lblFirstFrame: "First Frame",
+      lblLastFrame: "Last Frame",
+      pickBtn: "Pick",
+      videoKfHint: "PNG, JPEG, or WebP. Leave empty for pure text-to-video.",
+      sendToVideo: "🎬 → Video First Frame",
+      btnRunVideo: "🎬 Generate Video",
+      videoJobQueued: "Queued on video server…",
+      videoJobRunning: "Generating video…",
+      videoJobSaving: "Saving MP4 to studio outputs…",
+      videoCancelJob: "Cancel Job",
+      videoDownloadMp4: "⬇ Download MP4",
+      videoSentToFirstFrame: "Image set as Video First Frame.",
+      videoErrEmpty: "Please enter a video prompt (or set a keyframe).",
+      videoDoneInfo: (s, sz, dur, seed) => `Video ready in ${s} s (${sz}, ${dur}s${seed != null ? `, seed ${seed}` : ""}).`,
+      videoHistoryEmpty: "No saved videos yet.",
       gufoUrlTitle: "Backend image server URL",
       backendTitle: "Select image backend (Gufo or Unsloth Studio)",
       apiTokenPh: "API Key (opt.)",
@@ -1060,6 +1248,32 @@
     de: {
       tabGenerate: "✨ Generieren",
       tabEdit: "🖌️ Bearbeiten & Outpaint",
+      tabVideo: "🎬 Video",
+      videoUrlTitle: "Backend Video-Server URL (gufo serve video)",
+      videoEmptyTitle: "MiniMax H3 Video-Generierung",
+      videoEmptyDesc: "Beschreibe Bewegung, Kamerafahrt, Licht und Atmosphäre — oder sende ein Bild aus Generieren/Bearbeiten als Startbild.",
+      videoPromptTitle: "Video-Prompt",
+      videoPromptPh: "z. B. Ein Rotfuchs läuft langsam durch frischen Schnee, hält inne und lauscht, weiches Morgenlicht, ruhige Kamerafahrt…",
+      videoParamsTitle: "Video-Einstellungen",
+      lblVideoSize: "Auflösung",
+      lblVideoDuration: "Dauer",
+      videoParamsHint: "fast: ~1.5–13 min (streamende Gewichte, ~48 GB Peak-RAM). Keyframes geben automatisch das Seitenverhältnis vor.",
+      videoKeyframesTitle: "Keyframes (Optional)",
+      lblFirstFrame: "Startbild (First)",
+      lblLastFrame: "Endbild (Last)",
+      pickBtn: "Wählen",
+      videoKfHint: "PNG, JPEG oder WebP. Leer lassen für reines Text-zu-Video.",
+      sendToVideo: "🎬 → Video Startbild",
+      btnRunVideo: "🎬 Video generieren",
+      videoJobQueued: "In der Video-Warteschlange…",
+      videoJobRunning: "Video wird generiert…",
+      videoJobSaving: "Speichere MP4 im Studio-Archiv…",
+      videoCancelJob: "Job abbrechen",
+      videoDownloadMp4: "⬇ MP4 laden",
+      videoSentToFirstFrame: "Bild als Video-Startbild übernommen.",
+      videoErrEmpty: "Bitte einen Video-Prompt eingeben (oder ein Keyframe setzen).",
+      videoDoneInfo: (s, sz, dur, seed) => `Video fertig in ${s} s (${sz}, ${dur}s${seed != null ? `, Seed ${seed}` : ""}).`,
+      videoHistoryEmpty: "Noch keine gespeicherten Videos.",
       gufoUrlTitle: "Backend Image-Server URL",
       backendTitle: "Bild-Backend wählen (Gufo oder Unsloth Studio)",
       apiTokenPh: "API-Key (opt.)",
@@ -1278,10 +1492,21 @@
     llmStyle: localStorage.getItem("gufo_llm_style") || "natural",
     prevGenPrompt: null,
     prevEditPrompt: null,
+    prevVideoPrompt: null,
     enhancing: false,
     view: "generate",
     connState: "checking", // checking | ok | warn | auth | err
     connModel: "",
+    defaultVideoUrl: "http://127.0.0.1:8099",
+    videoConnState: "checking",
+    videoConnModel: "",
+    videoFirstFrame: null, // data URL
+    videoLastFrame: null,  // data URL
+    videoSeconds: 5,
+    videoHistory: [],
+    activeVideoIdx: -1,
+    activeVideoJobId: null,
+    videoJobCancelled: false,
     genSizePreset: "1:1",
     genTargetMp: 1.0,
     loras: [],
@@ -1366,6 +1591,28 @@
 
     $("tabGenerate").textContent = t.tabGenerate;
     $("tabEdit").textContent = t.tabEdit;
+    $("tabVideo").textContent = t.tabVideo;
+    $("videoUrl").title = t.videoUrlTitle;
+    $("checkVideoConnBtn").textContent = t.checkBtn;
+    renderVideoConnStatus();
+    $("videoEmptyTitle").textContent = t.videoEmptyTitle;
+    $("videoEmptyDesc").textContent = t.videoEmptyDesc;
+    $("videoPromptTitle").textContent = t.videoPromptTitle;
+    $("videoPromptInput").placeholder = t.videoPromptPh;
+    $("videoParamsTitle").textContent = t.videoParamsTitle;
+    $("lblVideoSize").textContent = t.lblVideoSize;
+    $("lblVideoDuration").textContent = t.lblVideoDuration;
+    $("videoParamsHint").textContent = t.videoParamsHint;
+    $("videoKeyframesTitle").textContent = t.videoKeyframesTitle;
+    $("lblFirstFrame").textContent = t.lblFirstFrame;
+    $("lblLastFrame").textContent = t.lblLastFrame;
+    $("pickFirstFrameBtn").textContent = t.pickBtn;
+    $("pickLastFrameBtn").textContent = t.pickBtn;
+    $("videoKfHint").textContent = t.videoKfHint;
+    $("genToVideoBtn").textContent = t.sendToVideo;
+    $("editToVideoBtn").textContent = t.sendToVideo;
+    $("videoCancelJobBtn").textContent = t.videoCancelJob;
+    $("videoDownloadBtn").textContent = t.videoDownloadMp4;
     $("backendSelect").title = t.backendTitle;
     $("gufoUrl").title = t.gufoUrlTitle;
     $("apiToken").placeholder = t.apiTokenPh;
@@ -1569,6 +1816,22 @@
     checkConnection();
   }
 
+  function renderVideoConnStatus() {
+    const t = T();
+    const pill = $("videoStatusPill");
+    const txt = $("videoStatusText");
+    if (state.videoConnState === "ok") {
+      pill.className = "status-pill ok";
+      txt.textContent = state.videoConnModel ? `${t.connected} · ${state.videoConnModel}` : t.connected;
+    } else if (state.videoConnState === "err") {
+      pill.className = "status-pill err";
+      txt.textContent = t.offline;
+    } else {
+      pill.className = "status-pill";
+      txt.textContent = t.checking;
+    }
+  }
+
   function renderConnStatus() {
     const t = T();
     const pill = $("statusPill");
@@ -1639,20 +1902,35 @@
   function setView(view) {
     state.view = view;
     const isGen = view === "generate";
+    const isEdit = view === "edit";
+    const isVid = view === "video";
     $("tabGenerate").classList.toggle("active", isGen);
-    $("tabEdit").classList.toggle("active", !isGen);
+    $("tabEdit").classList.toggle("active", isEdit);
+    $("tabVideo").classList.toggle("active", isVid);
+
+    $("imgConnGroup").classList.toggle("hidden", isVid);
+    $("vidConnGroup").classList.toggle("hidden", !isVid);
 
     $("genStage").classList.toggle("hidden", !isGen);
     $("genControls").classList.toggle("hidden", !isGen);
-    $("editToolbar").classList.toggle("hidden", isGen);
-    $("editStage").classList.toggle("hidden", isGen);
-    $("editControls").classList.toggle("hidden", isGen);
-    $("useAsBaseBtn").classList.toggle("hidden", isGen);
-    $("editNegWrap").classList.toggle("hidden", isGen);
+    $("editToolbar").classList.toggle("hidden", !isEdit);
+    $("editStage").classList.toggle("hidden", !isEdit);
+    $("editControls").classList.toggle("hidden", !isEdit);
+    $("videoStage").classList.toggle("hidden", !isVid);
+    $("videoControls").classList.toggle("hidden", !isVid);
+
+    $("useAsBaseBtn").classList.toggle("hidden", !isEdit);
+    $("editToVideoBtn").classList.toggle("hidden", !isEdit);
+    $("editNegWrap").classList.toggle("hidden", !isEdit);
+    $("loraSection").classList.toggle("hidden", isVid);
+    $("advDetails").classList.toggle("hidden", isVid);
+    $("variantsRow").classList.toggle("hidden", isVid);
     brushCursor.style.display = "none";
 
     if (isGen) renderGeneratePreview();
-    else { updateCanvasLayout(); renderActiveResult(); }
+    else if (isEdit) { updateCanvasLayout(); renderActiveResult(); }
+    else renderVideoStage();
+    renderHistory();
     updateSizeHint();
     updateToolbarButtons();
     updateRevertBtn();
@@ -1710,6 +1988,10 @@
   }
 
   function updateSizeHint() {
+    if (state.view === "video") {
+      $("quickSizeBadge").textContent = `${$("videoSizeSelect").value} · ${state.videoSeconds}s`;
+      return;
+    }
     const { w, h } = resolveOutputSize();
     const mp = ((w * h) / 1000000).toFixed(2);
     $("genSizeHint").textContent = `${w} × ${h} px (${mp} MP)`;
@@ -2389,11 +2671,13 @@
     $("compareBtn").disabled = !(has && hasRes);
     $("viewModeBtn").disabled = !(has && hasRes);
     $("useAsBaseBtn").disabled = !hasRes;
-    $("downloadBtn").disabled = !hasRes;
+    $("editToVideoBtn").disabled = !(has || hasRes);
+    $("downloadBtn").disabled = state.view === "video" ? state.activeVideoIdx < 0 : !hasRes;
     $("compareBtn").classList.toggle("active", state.compareMode);
     $("viewModeBtn").textContent = state.showingResult ? t.viewOriginal : t.viewResult;
 
-    if (state.view === "generate") $("runBtn").textContent = t.btnRunGen;
+    if (state.view === "video") $("runBtn").textContent = t.btnRunVideo;
+    else if (state.view === "generate") $("runBtn").textContent = t.btnRunGen;
     else if (isTileActive()) $("runBtn").textContent = t.btnRunTile(state.tile.w, state.tile.h);
     else if (state.mode === "outpaint" && hasOutpaintPad()) $("runBtn").textContent = t.btnRunOutpaint;
     else $("runBtn").textContent = t.btnRunEdit;
@@ -3073,6 +3357,37 @@
   function renderHistory() {
     const strip = $("historyStrip");
     strip.innerHTML = "";
+    if (state.view === "video") {
+      if (!state.videoHistory.length) {
+        const span = document.createElement("span");
+        span.className = "hint";
+        span.textContent = T().videoHistoryEmpty;
+        strip.appendChild(span);
+        return;
+      }
+      state.videoHistory.forEach((item, idx) => {
+        const div = document.createElement("div");
+        div.className = "hist-thumb vid-thumb" + (idx === state.activeVideoIdx ? " active" : "");
+        div.title = `${item.model || "video"} · ${item.size || ""} · ${item.seconds || "?"}s · ${item.prompt || ""}`;
+        const v = document.createElement("video");
+        v.src = item.url;
+        v.muted = true;
+        v.preload = "metadata";
+        div.appendChild(v);
+        const tag = document.createElement("div");
+        tag.className = "hist-tag";
+        tag.textContent = `${item.seconds || "?"}s`;
+        div.appendChild(tag);
+        div.onclick = () => {
+          state.activeVideoIdx = idx;
+          renderHistory();
+          renderVideoStage();
+          updateToolbarButtons();
+        };
+        strip.appendChild(div);
+      });
+      return;
+    }
     if (!state.history.length) {
       const span = document.createElement("span");
       span.className = "hint";
@@ -3246,6 +3561,7 @@
 
   // --- Run Generation or Edit ---
   async function runGeneration() {
+    if (state.view === "video") return runVideoGeneration();
     const t = T();
     const isGenView = state.view === "generate";
     const rawPrompt = (isGenView ? $("genPromptInput").value : $("promptInput").value).trim();
@@ -3258,6 +3574,10 @@
 
     showError("");
     const gufoUrl = $("gufoUrl").value.trim();
+    if (state.view === "video") {
+      $("quickSizeBadge").textContent = `${$("videoSizeSelect").value} · ${state.videoSeconds}s`;
+      return;
+    }
     const { w, h } = resolveOutputSize();
     const sizeStr = `${w}x${h}`;
     const model = $("modelSelect").value;
@@ -3587,8 +3907,279 @@
   // --- Event wiring ---
   $("langEn").onclick = () => setLang("en");
   $("langDe").onclick = () => setLang("de");
+  // --- Video backend, keyframes & async job runner ---
+  function videoHeaders(extra = {}) {
+    const u = $("videoUrl").value.trim() || state.defaultVideoUrl;
+    localStorage.setItem("gufo_video_url", u);
+    return { "X-Video-Url": u, ...extra };
+  }
+
+  async function checkVideoConnection() {
+    state.videoConnState = "checking";
+    state.videoConnModel = "";
+    renderVideoConnStatus();
+    try {
+      const hRes = await fetch("/api/video/health", { headers: videoHeaders() });
+      if (!hRes.ok) throw new Error();
+      const mRes = await fetch("/api/video/models", { headers: videoHeaders() });
+      if (mRes.ok) {
+        const mJson = await mRes.json();
+        const models = (mJson.data || []).map((m) => m.id).filter(Boolean);
+        if (models.length) {
+          const sel = $("videoModelSelect");
+          const prev = sel.value || localStorage.getItem("gufo_video_model") || "minimax-h3-fast";
+          sel.innerHTML = "";
+          const uniq = [...new Set(models)];
+          uniq.forEach((id) => {
+            const opt = document.createElement("option");
+            opt.value = id;
+            opt.textContent = id;
+            sel.appendChild(opt);
+          });
+          sel.value = uniq.includes(prev) ? prev : uniq[0];
+          state.videoConnModel = sel.value;
+        }
+      }
+      state.videoConnState = "ok";
+    } catch {
+      state.videoConnState = "err";
+    }
+    renderVideoConnStatus();
+  }
+
+  function setVideoKeyframe(which, dataUrl) {
+    if (which === "first") {
+      state.videoFirstFrame = dataUrl || null;
+      $("videoFirstImg").src = dataUrl || "";
+      $("videoFirstImg").classList.toggle("visible", !!dataUrl);
+      $("videoFirstEmpty").classList.toggle("hidden", !!dataUrl);
+      $("clearFirstFrameBtn").disabled = !dataUrl;
+    } else {
+      state.videoLastFrame = dataUrl || null;
+      $("videoLastImg").src = dataUrl || "";
+      $("videoLastImg").classList.toggle("visible", !!dataUrl);
+      $("videoLastEmpty").classList.toggle("hidden", !!dataUrl);
+      $("clearLastFrameBtn").disabled = !dataUrl;
+    }
+  }
+
+  function renderVideoStage() {
+    if (state.view !== "video") return;
+    const jobActive = !!state.activeVideoJobId;
+    $("videoJobCard").classList.toggle("visible", jobActive);
+    if (jobActive) {
+      $("videoPlaceholder").classList.add("hidden");
+      $("videoPreviewWrap").classList.remove("visible");
+      return;
+    }
+    if (state.activeVideoIdx < 0 || !state.videoHistory[state.activeVideoIdx]) {
+      $("videoPlaceholder").classList.remove("hidden");
+      $("videoPreviewWrap").classList.remove("visible");
+      return;
+    }
+    const item = state.videoHistory[state.activeVideoIdx];
+    $("videoPlaceholder").classList.add("hidden");
+    $("videoPreviewWrap").classList.add("visible");
+    if ($("videoPlayer").getAttribute("src") !== item.url) {
+      $("videoPlayer").src = item.url;
+    }
+    const parts = [];
+    if (item.model) parts.push(item.model);
+    if (item.size) parts.push(item.size);
+    if (item.seconds != null) parts.push(`${item.seconds}s`);
+    if (item.seed != null) parts.push(`Seed ${item.seed}`);
+    if (item.elapsed) parts.push(`${Number(item.elapsed).toFixed(1)}s`);
+    $("videoMetaText").textContent = parts.join(" · ");
+  }
+
+  async function loadSavedVideoGallery() {
+    try {
+      const res = await fetch("/api/video/gallery");
+      if (!res.ok) return;
+      const data = await res.json();
+      state.videoHistory = data.items || [];
+      if (state.videoHistory.length && state.activeVideoIdx < 0) state.activeVideoIdx = 0;
+      if (state.view === "video") {
+        renderHistory();
+        renderVideoStage();
+        updateToolbarButtons();
+      }
+    } catch {}
+  }
+
+  async function runVideoGeneration() {
+    const t = T();
+    const prompt = $("videoPromptInput").value.trim();
+    if (!prompt && !state.videoFirstFrame && !state.videoLastFrame) {
+      showError(t.videoErrEmpty);
+      return;
+    }
+    showError("");
+    const model = $("videoModelSelect").value || "minimax-h3-fast";
+    const size = $("videoSizeSelect").value || "512x512";
+    const seconds = state.videoSeconds || 5;
+    const seedRaw = $("videoSeedInput").value.trim();
+    const usedSeed = seedRaw ? parseInt(seedRaw, 10) : Math.floor(Math.random() * 2147483647);
+
+    const payload = { model, prompt, size, seconds, gufo: { seed: usedSeed } };
+    if (state.videoFirstFrame) payload.first_frame = state.videoFirstFrame;
+    if (state.videoLastFrame) payload.last_frame = state.videoLastFrame;
+
+    $("runBtn").disabled = true;
+    state.videoJobCancelled = false;
+    const t0 = performance.now();
+    try {
+      const res = await fetch("/api/video/generate", {
+        method: "POST",
+        headers: videoHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      });
+      const text = await res.text();
+      let job;
+      try { job = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0, 240)}`); }
+      if (!res.ok) throw new Error(job?.error?.message || `HTTP ${res.status}`);
+      if (!job.id) throw new Error("Missing video job ID");
+
+      state.activeVideoJobId = job.id;
+      $("videoJobStatusTitle").textContent = t.videoJobQueued;
+      $("videoJobPct").textContent = `${Math.round(job.progress || 0)}%`;
+      $("videoJobFill").style.width = `${Math.min(100, Math.max(0, job.progress || 0))}%`;
+      $("videoJobMeta").textContent = `${model} · ${size} · ${seconds}s · 0s`;
+      renderVideoStage();
+
+      let finalJob = job;
+      while (!state.videoJobCancelled) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (state.videoJobCancelled) break;
+        const pRes = await fetch(`/api/video/jobs/${encodeURIComponent(job.id)}`, { headers: videoHeaders() });
+        const pText = await pRes.text();
+        let cur;
+        try { cur = JSON.parse(pText); } catch { continue; }
+        if (!pRes.ok) throw new Error(cur?.error?.message || `HTTP ${pRes.status}`);
+        finalJob = cur;
+        const pct = Math.min(100, Math.max(0, Number(cur.progress || 0)));
+        const elapsedS = Math.round((performance.now() - t0) / 1000);
+        $("videoJobStatusTitle").textContent = cur.status === "queued" ? t.videoJobQueued : t.videoJobRunning;
+        $("videoJobPct").textContent = `${Math.round(pct)}%`;
+        $("videoJobFill").style.width = `${pct}%`;
+        $("videoJobMeta").textContent = `${model} · ${cur.size || size} · ${cur.seconds || seconds}s · ${elapsedS}s`;
+        showInfo(`${cur.status === "queued" ? t.videoJobQueued : t.videoJobRunning} ${Math.round(pct)}% (${elapsedS}s)`);
+        if (cur.status === "completed") break;
+        if (cur.status === "failed" || cur.status === "cancelled") {
+          throw new Error(cur.error?.message || `Video job ${cur.status}`);
+        }
+      }
+      if (state.videoJobCancelled) {
+        showInfo(t.aborted);
+        return;
+      }
+
+      $("videoJobStatusTitle").textContent = t.videoJobSaving;
+      const elapsed = (performance.now() - t0) / 1000;
+      const saveRes = await fetch(`/api/video/jobs/${encodeURIComponent(job.id)}/save`, {
+        method: "POST",
+        headers: videoHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          prompt,
+          model,
+          size: finalJob.size || size,
+          seconds: finalJob.seconds || seconds,
+          seed: usedSeed,
+          elapsed: Number(elapsed.toFixed(1)),
+        }),
+      });
+      const saved = await saveRes.json();
+      if (!saveRes.ok) throw new Error(saved?.error?.message || `HTTP ${saveRes.status}`);
+      state.videoHistory.unshift(saved);
+      state.activeVideoIdx = 0;
+      state.activeVideoJobId = null;
+      renderHistory();
+      renderVideoStage();
+      updateToolbarButtons();
+      showInfo(t.videoDoneInfo(elapsed.toFixed(1), saved.size || size, saved.seconds || seconds, usedSeed));
+    } catch (err) {
+      if (!state.videoJobCancelled) showError(String(err.message || err));
+    } finally {
+      state.activeVideoJobId = null;
+      $("runBtn").disabled = false;
+      renderVideoStage();
+      updateToolbarButtons();
+    }
+  }
+
   $("tabGenerate").onclick = () => setView("generate");
   $("tabEdit").onclick = () => setView("edit");
+  $("tabVideo").onclick = () => setView("video");
+  $("checkVideoConnBtn").onclick = checkVideoConnection;
+  $("videoUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") checkVideoConnection(); });
+  $("videoModelSelect").onchange = () => {
+    localStorage.setItem("gufo_video_model", $("videoModelSelect").value);
+    state.videoConnModel = $("videoModelSelect").value;
+    renderVideoConnStatus();
+  };
+  $("videoSizeSelect").onchange = updateSizeHint;
+  $("videoRandSeedBtn").onclick = () => { $("videoSeedInput").value = String(Math.floor(Math.random() * 2147483647)); };
+  $("videoSecondsRange").oninput = () => {
+    const v = $("videoSecondsRange").value;
+    state.videoSeconds = parseFloat(v) || 5;
+    $("videoDurationVal").textContent = `${state.videoSeconds} s`;
+    document.querySelectorAll("#videoDurPills button").forEach((b) => b.classList.toggle("active", parseFloat(b.dataset.sec) === state.videoSeconds));
+    updateSizeHint();
+  };
+  document.querySelectorAll("#videoDurPills button").forEach((btn) => {
+    btn.onclick = () => {
+      const sec = parseFloat(btn.dataset.sec) || 5;
+      state.videoSeconds = sec;
+      if (sec >= 5) $("videoSecondsRange").value = String(sec);
+      $("videoDurationVal").textContent = `${sec} s`;
+      document.querySelectorAll("#videoDurPills button").forEach((b) => b.classList.toggle("active", b === btn));
+      updateSizeHint();
+    };
+  });
+  function bindKeyframePicker(btnId, inputId, which) {
+    $(btnId).onclick = () => $(inputId).click();
+    $(inputId).onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => setVideoKeyframe(which, String(r.result || ""));
+      r.readAsDataURL(f);
+      e.target.value = "";
+    };
+  }
+  bindKeyframePicker("pickFirstFrameBtn", "firstFrameInput", "first");
+  bindKeyframePicker("pickLastFrameBtn", "lastFrameInput", "last");
+  $("clearFirstFrameBtn").onclick = () => setVideoKeyframe("first", null);
+  $("clearLastFrameBtn").onclick = () => setVideoKeyframe("last", null);
+  $("videoCancelJobBtn").onclick = async () => {
+    const jid = state.activeVideoJobId;
+    state.videoJobCancelled = true;
+    if (jid) {
+      await fetch(`/api/video/jobs/${encodeURIComponent(jid)}`, { method: "DELETE", headers: videoHeaders() }).catch(() => {});
+    }
+  };
+  $("genToVideoBtn").onclick = () => {
+    if (state.activeHistIdx < 0) return;
+    const entry = state.history[state.activeHistIdx];
+    setVideoKeyframe("first", entry.rawUrl);
+    setView("video");
+    showInfo(T().videoSentToFirstFrame);
+  };
+  $("editToVideoBtn").onclick = () => {
+    if (!state.hasImage && state.activeHistIdx < 0) return;
+    const entry = state.activeHistIdx >= 0 ? state.history[state.activeHistIdx] : null;
+    if (state.showingResult && entry) {
+      computeComposite(entry);
+      setVideoKeyframe("first", compCanvas.toDataURL("image/png"));
+    } else if (state.hasImage) {
+      setVideoKeyframe("first", baseCanvas.toDataURL("image/png"));
+    } else if (entry) {
+      setVideoKeyframe("first", entry.rawUrl);
+    }
+    setView("video");
+    showInfo(T().videoSentToFirstFrame);
+  };
+  $("videoDownloadBtn").onclick = () => $("downloadBtn").click();
   $("backendSelect").onchange = () => switchBackend($("backendSelect").value);
   $("openBackendBtn").onclick = () => {
     const u = $("gufoUrl").value.trim();
@@ -3715,6 +4306,15 @@
     im.src = compCanvas.toDataURL("image/png");
   };
   $("downloadBtn").onclick = async () => {
+    if (state.view === "video") {
+      if (state.activeVideoIdx < 0 || !state.videoHistory[state.activeVideoIdx]) return;
+      const item = state.videoHistory[state.activeVideoIdx];
+      const a = document.createElement("a");
+      a.href = item.url;
+      a.download = item.filename || `gufo-video-${Date.now()}.mp4`;
+      a.click();
+      return;
+    }
     if (state.activeHistIdx < 0) return;
     const entry = state.history[state.activeHistIdx];
     if (!entry.rawImg) {
@@ -3963,12 +4563,16 @@
   }
 
   function updateRevertBtn() {
-    const prev = state.view === "generate" ? state.prevGenPrompt : state.prevEditPrompt;
+    const prev = state.view === "generate"
+      ? state.prevGenPrompt
+      : (state.view === "video" ? state.prevVideoPrompt : state.prevEditPrompt);
     $("revertPromptBtn").disabled = prev === null || state.enhancing;
   }
 
   function buildVisionSnapshot() {
-    if (state.view !== "edit" || !state.hasImage || !$("llmVisionCheck").checked) return "";
+    if (!$("llmVisionCheck").checked) return "";
+    if (state.view === "video") return state.videoFirstFrame || "";
+    if (state.view !== "edit" || !state.hasImage) return "";
     const maxSide = 768;
     const scale = Math.min(1, maxSide / Math.max(state.imgW, state.imgH));
     const w = Math.max(64, Math.round(state.imgW * scale));
@@ -3982,9 +4586,10 @@
   async function runPromptEnhance() {
     const t = T();
     const isGen = state.view === "generate";
-    const inputEl = isGen ? $("genPromptInput") : $("promptInput");
+    const isVid = state.view === "video";
+    const inputEl = isGen ? $("genPromptInput") : (isVid ? $("videoPromptInput") : $("promptInput"));
     const raw = inputEl.value.trim();
-    const isOutpaint = !isGen && state.mode === "outpaint";
+    const isOutpaint = !isGen && !isVid && state.mode === "outpaint";
     if (!raw && !(isOutpaint && state.hasImage)) {
       showError(t.llmErrEmpty);
       return;
@@ -3998,7 +4603,7 @@
       const styleId = $("llmStyleSelect").value || "natural";
       const payload = {
         prompt: raw,
-        mode: isGen ? "generate" : state.mode,
+        mode: isGen ? "generate" : (isVid ? "video" : state.mode),
         style_id: styleId,
         style_prompt: LLM_STYLE_PROMPTS[styleId] || "",
         custom_style: $("llmCustomStyle").value.trim(),
@@ -4017,6 +4622,7 @@
       if (!data.enhanced) throw new Error("Empty response from LLM");
 
       if (isGen) state.prevGenPrompt = inputEl.value;
+      else if (isVid) state.prevVideoPrompt = inputEl.value;
       else state.prevEditPrompt = inputEl.value;
       inputEl.value = data.enhanced;
       state.llmConnState = "ok";
@@ -4041,7 +4647,10 @@
     if (state.view === "generate" && state.prevGenPrompt !== null) {
       $("genPromptInput").value = state.prevGenPrompt;
       state.prevGenPrompt = null;
-    } else if (state.view !== "generate" && state.prevEditPrompt !== null) {
+    } else if (state.view === "video" && state.prevVideoPrompt !== null) {
+      $("videoPromptInput").value = state.prevVideoPrompt;
+      state.prevVideoPrompt = null;
+    } else if (state.view === "edit" && state.prevEditPrompt !== null) {
       $("promptInput").value = state.prevEditPrompt;
       state.prevEditPrompt = null;
     }
@@ -4116,9 +4725,11 @@
       if (cfg.default_gufo_url) state.defaultGufoUrl = cfg.default_gufo_url;
       if (cfg.default_unsloth_url) state.defaultUnslothUrl = cfg.default_unsloth_url;
       if (cfg.default_llm_url) state.defaultLlmUrl = cfg.default_llm_url;
+      if (cfg.default_video_url) state.defaultVideoUrl = cfg.default_video_url;
       const urlKey = state.backend === "unsloth" ? "unsloth_image_url" : "gufo_image_url";
       const fallback = state.backend === "unsloth" ? state.defaultUnslothUrl : state.defaultGufoUrl;
       $("gufoUrl").value = localStorage.getItem(urlKey) || fallback;
+      $("videoUrl").value = localStorage.getItem("gufo_video_url") || state.defaultVideoUrl;
       $("apiToken").value = localStorage.getItem("unsloth_api_token") || "";
       $("llmUrl").value = localStorage.getItem("gufo_llm_url") || state.defaultLlmUrl;
       $("llmToken").value = localStorage.getItem("gufo_llm_token") || "";
@@ -4130,8 +4741,10 @@
     applyLanguage();
     setView("generate");
     checkConnection();
+    checkVideoConnection();
     checkLlmConnection();
     loadSavedGallery();
+    loadSavedVideoGallery();
   })();
 })();
 </script>

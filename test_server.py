@@ -45,6 +45,21 @@ class MockGufoHandler(BaseHTTPRequestHandler):
             self._json(200, {"object": "list", "data": [{"id": "Qwen-Image-2.1"}]})
         elif self.path == "/sdapi/v1/loras":
             self._json(200, [{"name": "cinema_style", "alias": "cinema_style", "default_scale": 0.8, "metadata": {"format": "peft", "rank": "16-16"}}])
+        elif self.path == "/v1/videos/vid_001":
+            self._json(200, {"id": "vid_001", "status": "completed", "progress": 100, "size": "512x512", "seconds": 5})
+        elif self.path == "/v1/videos/vid_001/content":
+            mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(mp4)))
+            self.end_headers()
+            self.wfile.write(mp4)
+        else:
+            self._json(404, {"error": {"message": "not found"}})
+
+    def do_DELETE(self):
+        if self.path == "/v1/videos/vid_001":
+            self._json(200, {"id": "vid_001", "status": "cancelled"})
         else:
             self._json(404, {"error": {"message": "not found"}})
 
@@ -61,6 +76,9 @@ class MockGufoHandler(BaseHTTPRequestHandler):
         elif self.path == "/v1/images/generations":
             MockGufoHandler.last_gen_payload = json.loads(body)
             self._json(200, {"data": [{"b64_json": base64.b64encode(TINY_PNG).decode()}]})
+        elif self.path == "/v1/videos":
+            MockGufoHandler.last_video_payload = json.loads(body)
+            self._json(200, {"id": "vid_001", "status": "queued", "progress": 0, "size": "512x512", "seconds": 5})
         elif self.path == "/v1/chat/completions":
             MockGufoHandler.last_chat_payload = json.loads(body)
             self._json(200, {
@@ -352,7 +370,53 @@ def main():
             assert cp["messages"][1]["content"][0]["type"] == "image_url"
             assert "wet cobblestones" in cp["messages"][1]["content"][1]["text"]
 
-        print("ALL Gufo + Unsloth Studio + LLM Enhancer proxy, gallery & contract tests PASSED!")
+        # 7. Video proxy, persistence & MP4 Range serving
+        vid_hdrs = {"X-Video-Url": mock_url}
+        with urllib.request.urlopen(urllib.request.Request(studio_url + "/api/video/health", headers=vid_hdrs)) as r:
+            assert json.loads(r.read())["status"] == "ok"
+        vgen_req = urllib.request.Request(
+            studio_url + "/api/video/generate",
+            data=json.dumps({
+                "model": "minimax-h3-fast",
+                "prompt": "A red fox in snow",
+                "size": "512x512",
+                "seconds": 5,
+                "gufo": {"seed": 42},
+            }).encode(),
+            headers={**vid_hdrs, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(vgen_req) as r:
+            vjob = json.loads(r.read())
+            assert vjob["id"] == "vid_001"
+            assert MockGufoHandler.last_video_payload["gufo"]["seed"] == 42
+
+        with urllib.request.urlopen(urllib.request.Request(studio_url + "/api/video/jobs/vid_001", headers=vid_hdrs)) as r:
+            assert json.loads(r.read())["status"] == "completed"
+
+        vsave_req = urllib.request.Request(
+            studio_url + "/api/video/jobs/vid_001/save",
+            data=json.dumps({"prompt": "A red fox in snow", "model": "minimax-h3-fast", "size": "512x512", "seconds": 5, "seed": 42, "elapsed": 12.3}).encode(),
+            headers={**vid_hdrs, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(vsave_req) as r:
+            vsaved = json.loads(r.read())
+            assert vsaved["filename"].endswith(".mp4")
+
+        with urllib.request.urlopen(studio_url + "/api/video/gallery") as r:
+            vg = json.loads(r.read())
+            assert len(vg["items"]) == 1 and vg["items"][0]["filename"] == vsaved["filename"]
+
+        range_req = urllib.request.Request(studio_url + vsaved["url"], headers={"Range": "bytes=0-7"})
+        with urllib.request.urlopen(range_req) as r:
+            assert r.status == 206 and len(r.read()) == 8
+
+        vdel_req = urllib.request.Request(studio_url + "/api/video/jobs/vid_001", headers=vid_hdrs, method="DELETE")
+        with urllib.request.urlopen(vdel_req) as r:
+            assert json.loads(r.read())["status"] == "cancelled"
+
+        print("ALL Gufo + Unsloth Studio + LLM Enhancer + Video proxy, gallery & contract tests PASSED!")
     finally:
         studio.shutdown()
         mock.shutdown()

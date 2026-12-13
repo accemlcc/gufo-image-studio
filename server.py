@@ -33,6 +33,7 @@ OUTPUTS_DIR = ROOT / "outputs"
 DEFAULT_GUFO_URL = os.environ.get("GUFO_IMAGE_URL", "http://127.0.0.1:8094")
 DEFAULT_UNSLOTH_URL = os.environ.get("UNSLOTH_STUDIO_URL", "http://127.0.0.1:8888")
 DEFAULT_LLM_URL = os.environ.get("GUFO_LLM_URL", "http://127.0.0.1:8101")
+DEFAULT_VIDEO_URL = os.environ.get("GUFO_VIDEO_URL", "http://127.0.0.1:8099")
 PROXY_TIMEOUT_S = int(os.environ.get("GUFO_IMAGE_TIMEOUT", "900"))
 LLM_TIMEOUT_S = int(os.environ.get("GUFO_LLM_TIMEOUT", "60"))
 MAX_BODY_BYTES = 48 * 1024 * 1024  # 48 MiB
@@ -139,11 +140,13 @@ class StudioServer(ThreadingHTTPServer):
         outputs_dir: Path | None = None,
         default_unsloth_url: str = DEFAULT_UNSLOTH_URL,
         default_llm_url: str = DEFAULT_LLM_URL,
+        default_video_url: str = DEFAULT_VIDEO_URL,
     ):
         super().__init__(addr, StudioHandler)
         self.default_gufo_url = default_gufo_url
         self.default_unsloth_url = default_unsloth_url
         self.default_llm_url = default_llm_url
+        self.default_video_url = default_video_url
         self.outputs_dir = outputs_dir or OUTPUTS_DIR
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -192,6 +195,12 @@ class StudioHandler(BaseHTTPRequestHandler):
         fallback = self.server.default_unsloth_url if self._backend_type() == "unsloth" else self.server.default_gufo_url
         return normalize_gufo_url(header_url or param_url or fallback)
 
+    def _video_target_url(self) -> str:
+        header_url = self.headers.get("X-Video-Url")
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        param_url = qs.get("video_url", [None])[0]
+        return normalize_gufo_url(header_url or param_url or self.server.default_video_url)
+
     def _upstream_request(
         self,
         method: str,
@@ -222,9 +231,10 @@ class StudioHandler(BaseHTTPRequestHandler):
         upstream_path: str,
         body: bytes | None = None,
         content_type: str | None = None,
+        base_url: str | None = None,
     ) -> None:
         try:
-            base = self._target_url()
+            base = base_url if base_url is not None else self._target_url()
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
             return
@@ -516,6 +526,91 @@ class StudioHandler(BaseHTTPRequestHandler):
 
     # --- Gallery & static ---
 
+    def _handle_video_gallery_list(self) -> None:
+        items = []
+        videos = sorted(
+            self.server.outputs_dir.glob("*.mp4"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )[:40]
+        for vid in videos:
+            meta_path = vid.with_suffix(".json")
+            meta = {}
+            if meta_path.is_file():
+                try:
+                    meta = json.loads(meta_path.read_text("utf-8"))
+                except Exception:
+                    meta = {}
+            items.append({
+                "filename": vid.name,
+                "url": f"/outputs/{vid.name}",
+                "prompt": meta.get("prompt", ""),
+                "model": meta.get("model", ""),
+                "size": meta.get("size", ""),
+                "seconds": meta.get("seconds"),
+                "seed": meta.get("seed"),
+                "elapsed": meta.get("elapsed", 0.0),
+                "bytes": vid.stat().st_size,
+                "created_at": meta.get("created_at", int(vid.stat().st_mtime)),
+            })
+        self._send_json(HTTPStatus.OK, {"items": items})
+
+    def _handle_video_save(self, job_id: str) -> None:
+        if not SAFE_NAME_RE.match(job_id):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Invalid job ID"}})
+            return
+        body = self._read_body()
+        meta_req = {}
+        if body:
+            try:
+                meta_req = json.loads(body.decode("utf-8"))
+            except Exception:
+                meta_req = {}
+        try:
+            base = self._video_target_url()
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        try:
+            status, data, resp_ct = self._upstream_request("GET", base, f"/v1/videos/{job_id}/content")
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"Video server unreachable: {exc}"}})
+            return
+        if status >= 400:
+            self.send_response(status)
+            self.send_header("Content-Type", resp_ct)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        ext = ".ppm" if "ppm" in resp_ct.lower() else ".mp4"
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        ms = int((time.time() % 1) * 1000)
+        stem = f"{ts}-{ms:03d}-video"
+        vid_path = self.server.outputs_dir / f"{stem}{ext}"
+        vid_path.write_bytes(data)
+        meta = {
+            "job_id": job_id,
+            "prompt": str(meta_req.get("prompt", ""))[:2000],
+            "model": str(meta_req.get("model", "")),
+            "size": str(meta_req.get("size", "")),
+            "seconds": meta_req.get("seconds"),
+            "seed": meta_req.get("seed"),
+            "elapsed": meta_req.get("elapsed", 0.0),
+            "bytes": len(data),
+            "created_at": int(time.time()),
+        }
+        vid_path.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "filename": vid_path.name,
+                "url": f"/outputs/{vid_path.name}",
+                "bytes": len(data),
+                **meta,
+            },
+        )
+
     def _handle_gallery_list(self) -> None:
         items = []
         pngs = sorted(
@@ -665,6 +760,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "Preserve the exact intent without adding extra style buzzwords. "
                     "Output ONLY the final English prompt text — no quotes, no markdown, no explanations."
                 )
+            elif mode == "video":
+                sys_prompt = (
+                    "You are an expert prompt writer for AI text-to-video and image-to-video models (MiniMax H3). "
+                    "Turn the user's idea (in any language) into ONE cohesive, vivid English video prompt (2-4 sentences). "
+                    "Describe natural subject motion over time, camera movement, lighting, atmosphere, environment, "
+                    "and subtle ambient sound/action cues. Keep motion physically plausible and avoid generic buzzword lists. "
+                    "Output ONLY the final English prompt — no quotes, no markdown, no preamble."
+                )
             elif mode in ("outpaint", "orig_plus_mask", "annotated", "full_edit"):
                 sys_prompt = (
                     "You are an expert prompt writer for AI image editing and outpainting models (FLUX, Qwen-Image, Krea). "
@@ -774,12 +877,44 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "default_gufo_url": self.server.default_gufo_url,
                     "default_unsloth_url": self.server.default_unsloth_url,
                     "default_llm_url": self.server.default_llm_url,
+                    "default_video_url": self.server.default_video_url,
                 },
             )
             return
 
         if path == "/api/llm/models":
             self._handle_llm_models()
+            return
+
+        if path == "/api/video/health":
+            try:
+                self._proxy("GET", "/health", base_url=self._video_target_url())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+
+        if path == "/api/video/models":
+            try:
+                self._proxy("GET", "/v1/models", base_url=self._video_target_url())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+
+        if path == "/api/video/gallery":
+            self._handle_video_gallery_list()
+            return
+
+        if path.startswith("/api/video/jobs/"):
+            rest = path[len("/api/video/jobs/"):]
+            job_id = rest[:-len("/content")] if rest.endswith("/content") else rest
+            if not SAFE_NAME_RE.match(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Invalid job ID"}})
+                return
+            upstream = f"/v1/videos/{job_id}/content" if rest.endswith("/content") else f"/v1/videos/{job_id}"
+            try:
+                self._proxy("GET", upstream, base_url=self._video_target_url())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
             return
 
         if path == "/api/health":
@@ -809,7 +944,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/outputs/"):
             name = path[len("/outputs/"):]
-            if not SAFE_NAME_RE.match(name) or not name.endswith(".png"):
+            if not SAFE_NAME_RE.match(name) or not (name.endswith(".png") or name.endswith(".mp4")):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Invalid filename"}})
                 return
             file_path = (self.server.outputs_dir / name).resolve()
@@ -817,9 +952,30 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": "Not found"}})
                 return
             data = file_path.read_bytes()
+            ctype = "video/mp4" if name.endswith(".mp4") else "image/png"
+            total = len(data)
+            range_hdr = self.headers.get("Range")
+            if range_hdr and range_hdr.startswith("bytes="):
+                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr)
+                if m:
+                    start = int(m.group(1)) if m.group(1) else 0
+                    end = int(m.group(2)) if m.group(2) else (total - 1)
+                    end = min(end, total - 1)
+                    if 0 <= start <= end < total:
+                        chunk = data[start:end + 1]
+                        self.send_response(HTTPStatus.PARTIAL_CONTENT)
+                        self.send_header("Content-Type", ctype)
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                        self.send_header("Content-Length", str(len(chunk)))
+                        self.send_header("Cache-Control", "public, max-age=3600")
+                        self.end_headers()
+                        self.wfile.write(chunk)
+                        return
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "image/png")
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total))
             self.send_header("Cache-Control", "public, max-age=3600")
             self.end_headers()
             self.wfile.write(data)
@@ -834,6 +990,20 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/llm/enhance":
             self._handle_llm_enhance()
+            return
+        if path == "/api/video/generate":
+            body = self._read_body()
+            if body is None:
+                return
+            content_type = self.headers.get("Content-Type", "application/json")
+            try:
+                self._proxy("POST", "/v1/videos", body=body, content_type=content_type, base_url=self._video_target_url())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        if path.startswith("/api/video/jobs/") and path.endswith("/save"):
+            job_id = path[len("/api/video/jobs/"):-len("/save")]
+            self._handle_video_save(job_id)
             return
         if path not in ("/api/edit", "/api/generate"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"Unknown path: {path}"}})
@@ -853,6 +1023,20 @@ class StudioHandler(BaseHTTPRequestHandler):
         upstream = "/v1/images/edits" if path == "/api/edit" else "/v1/images/generations"
         self._proxy("POST", upstream, body=body, content_type=content_type)
 
+    def do_DELETE(self) -> None:
+        path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/api/video/jobs/"):
+            job_id = path[len("/api/video/jobs/"):]
+            if not SAFE_NAME_RE.match(job_id):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": "Invalid job ID"}})
+                return
+            try:
+                self._proxy("DELETE", f"/v1/videos/{job_id}", base_url=self._video_target_url())
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": f"Unknown path: {path}"}})
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gufo Image Studio (Gufo & Unsloth Studio Image Editor)")
@@ -860,14 +1044,21 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8787, help="Bind port (default: 8787)")
     parser.add_argument("--gufo-url", default=DEFAULT_GUFO_URL, help="Default Gufo image server URL")
     parser.add_argument("--unsloth-url", default=DEFAULT_UNSLOTH_URL, help="Default Unsloth Studio URL")
+    parser.add_argument("--video-url", default=DEFAULT_VIDEO_URL, help="Default Gufo video server URL")
     args = parser.parse_args()
 
     default_url = normalize_gufo_url(args.gufo_url)
     default_unsloth = normalize_gufo_url(args.unsloth_url)
-    srv = StudioServer((args.host, args.port), default_url, default_unsloth_url=default_unsloth)
+    default_video = normalize_gufo_url(args.video_url)
+    srv = StudioServer(
+        (args.host, args.port),
+        default_url,
+        default_unsloth_url=default_unsloth,
+        default_video_url=default_video,
+    )
     print(
         f"Gufo Image Studio listening on http://{args.host}:{args.port} "
-        f"(Gufo: {default_url} | Unsloth Studio: {default_unsloth})",
+        f"(Gufo: {default_url} | Video: {default_video} | Unsloth Studio: {default_unsloth})",
         flush=True,
     )
     try:
