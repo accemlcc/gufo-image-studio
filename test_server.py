@@ -417,6 +417,51 @@ def main():
         with urllib.request.urlopen(vdel_req) as r:
             assert json.loads(r.read())["status"] == "cancelled"
 
+        # Video last-frame + stitch contract tests
+        import shutil, subprocess
+        bad_lf_req = urllib.request.Request(
+            f"{studio_url}/api/video/last-frame",
+            data=json.dumps({"filename": "../secret.mp4"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(bad_lf_req)
+            assert False, "expected HTTP 400"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400, exc.code
+
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            out_dir = Path(tmp_dir.name)
+            mp4_a = out_dir / "20261214-000001-000-video.mp4"
+            mp4_b = out_dir / "20261214-000002-000-video.mp4"
+            for mp4, color in ((mp4_a, "red"), (mp4_b, "blue")):
+                subprocess.run([
+                    "ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=64x64:d=0.5:r=24",
+                    "-f", "lavfi", "-i", "anullsrc=r=32000:cl=stereo", "-t", "0.5",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(mp4),
+                ], capture_output=True, check=True)
+            lf_req = urllib.request.Request(
+                f"{studio_url}/api/video/last-frame",
+                data=json.dumps({"filename": mp4_a.name}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(lf_req) as r:
+                lf_json = json.loads(r.read())
+                assert lf_json["data_url"].startswith("data:image/png;base64,"), lf_json
+                assert lf_json["frames"] == 12, lf_json
+
+            st_req = urllib.request.Request(
+                f"{studio_url}/api/video/stitch",
+                data=json.dumps({"first": mp4_a.name, "second": mp4_b.name, "mode": "xfade", "fade_frames": 3}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(st_req) as r:
+                st_json = json.loads(r.read())
+                assert st_json["model"] == "stitch-xfade" and (out_dir / st_json["filename"]).is_file(), st_json
+
         print("ALL Gufo + Unsloth Studio + LLM Enhancer + Video proxy, gallery & contract tests PASSED!")
     finally:
         studio.shutdown()

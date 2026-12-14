@@ -18,6 +18,8 @@ import http.client
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.error
@@ -614,6 +616,191 @@ class StudioHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _resolve_output_mp4(self, filename: str) -> Path:
+        if not filename or not SAFE_NAME_RE.match(filename) or not filename.endswith(".mp4"):
+            raise ValueError("Invalid MP4 filename")
+        root = self.server.outputs_dir.resolve()
+        target = (root / filename).resolve()
+        if target.parent != root or not target.is_file():
+            raise FileNotFoundError(f"Video not found: {filename}")
+        return target
+
+    @staticmethod
+    def _probe_video(path: Path) -> dict:
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe:
+            raise RuntimeError("ffprobe not installed")
+        proc = subprocess.run(
+            [
+                ffprobe, "-v", "error", "-count_frames",
+                "-show_entries", "stream=codec_type,width,height,r_frame_rate,nb_read_frames",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+        info = json.loads(proc.stdout or "{}")
+        streams = info.get("streams") or []
+        v_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+        if not v_stream:
+            raise RuntimeError(f"No video stream in {path.name}")
+        has_audio = any(s.get("codec_type") == "audio" for s in streams)
+        rate_str = str(v_stream.get("r_frame_rate") or "24/1")
+        if "/" in rate_str:
+            num, den = rate_str.split("/", 1)
+            fps = float(num) / max(1.0, float(den))
+        else:
+            fps = float(rate_str)
+        if fps <= 0:
+            fps = 24.0
+        n_frames = int(v_stream.get("nb_read_frames") or 0)
+        return {
+            "width": int(v_stream.get("width") or 512),
+            "height": int(v_stream.get("height") or 512),
+            "fps": fps,
+            "frames": n_frames,
+            "has_audio": has_audio,
+        }
+
+    def _handle_video_last_frame(self) -> None:
+        body = self._read_body()
+        if body is None:
+            return
+        try:
+            req = json.loads(body.decode("utf-8"))
+            target = self._resolve_output_mp4(str(req.get("filename", "")))
+        except (json.JSONDecodeError, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        except FileNotFoundError as exc:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": str(exc)}})
+            return
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": "ffmpeg not installed"}})
+            return
+        try:
+            meta = self._probe_video(target)
+            n_frames = meta["frames"]
+            if n_frames < 1:
+                raise RuntimeError("Video has 0 frames")
+            proc = subprocess.run(
+                [
+                    ffmpeg, "-v", "error", "-i", str(target),
+                    "-vf", f"select='eq(n,{n_frames - 1})'",
+                    "-fps_mode", "passthrough", "-frames:v", "1",
+                    "-f", "image2pipe", "-vcodec", "png", "-",
+                ],
+                capture_output=True, check=True, timeout=30,
+            )
+            b64 = base64.b64encode(proc.stdout).decode("ascii")
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "data_url": f"data:image/png;base64,{b64}",
+                    "frames": n_frames,
+                    "width": meta["width"],
+                    "height": meta["height"],
+                },
+            )
+        except Exception as exc:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": f"Last-frame extract failed: {exc}"}})
+
+    def _handle_video_stitch(self) -> None:
+        body = self._read_body()
+        if body is None:
+            return
+        try:
+            req = json.loads(body.decode("utf-8"))
+            first_path = self._resolve_output_mp4(str(req.get("first", "")))
+            second_path = self._resolve_output_mp4(str(req.get("second", "")))
+            mode = str(req.get("mode", "xfade")).lower()
+            if mode not in ("xfade", "cut"):
+                raise ValueError("mode must be 'xfade' or 'cut'")
+            fade_frames = int(req.get("fade_frames", 3))
+            if fade_frames < 1 or fade_frames > 24:
+                raise ValueError("fade_frames must be 1..24")
+        except (json.JSONDecodeError, ValueError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        except FileNotFoundError as exc:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": {"message": str(exc)}})
+            return
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": "ffmpeg not installed"}})
+            return
+        t0 = time.monotonic()
+        try:
+            m1 = self._probe_video(first_path)
+            m2 = self._probe_video(second_path)
+            if m1["frames"] < fade_frames + 1 or m2["frames"] < fade_frames + 1:
+                raise RuntimeError("Clips are too short to stitch")
+            fps = m1["fps"] or 24.0
+            w, h = m1["width"], m1["height"]
+            scale_pad = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p,fps={fps:g},setsar=1,setpts=PTS-STARTPTS"
+            if mode == "xfade":
+                fade_s = fade_frames / fps
+                offset_s = (m1["frames"] - fade_frames) / fps
+                v_filter = (
+                    f"[0:v]{scale_pad}[v0];"
+                    f"[1:v]{scale_pad}[v1];"
+                    f"[v0][v1]xfade=transition=fade:duration={fade_s:.4f}:offset={offset_s:.4f}[outv]"
+                )
+                out_frames = m1["frames"] + m2["frames"] - fade_frames
+                audio_fade_s = fade_s
+            else:
+                v_filter = (
+                    f"[0:v]{scale_pad}[v0];"
+                    f"[1:v]{scale_pad},trim=start_frame=1,setpts=PTS-STARTPTS[v1];"
+                    f"[v0][v1]concat=n=2:v=1:a=0[outv]"
+                )
+                out_frames = m1["frames"] + m2["frames"] - 1
+                audio_fade_s = 0.12
+
+            cmd = [ffmpeg, "-y", "-i", str(first_path), "-i", str(second_path)]
+            if m1["has_audio"] and m2["has_audio"]:
+                fc = f"{v_filter};[0:a][1:a]acrossfade=d={audio_fade_s:.4f}:c1=tri:c2=tri[outa]"
+                cmd += ["-filter_complex", fc, "-map", "[outv]", "-map", "[outa]", "-c:a", "aac", "-b:a", "192k"]
+            else:
+                cmd += ["-filter_complex", v_filter, "-map", "[outv]", "-an"]
+
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            ms = int((time.time() % 1) * 1000)
+            vid_path = self.server.outputs_dir / f"{ts}-{ms:03d}-video.mp4"
+            cmd += ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(vid_path)]
+            subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=120)
+
+            meta1_path = first_path.with_suffix(".json")
+            meta1 = json.loads(meta1_path.read_text("utf-8")) if meta1_path.is_file() else {}
+            elapsed = round(time.monotonic() - t0, 1)
+            total_sec = round(out_frames / fps, 1)
+            raw_bytes = vid_path.stat().st_size
+            meta = {
+                "job_id": f"stitch_{ts}",
+                "prompt": str(meta1.get("prompt", ""))[:2000],
+                "model": f"stitch-{mode}",
+                "size": f"{w}x{h}",
+                "seconds": total_sec,
+                "seed": meta1.get("seed"),
+                "elapsed": elapsed,
+                "bytes": raw_bytes,
+                "created_at": int(time.time()),
+            }
+            vid_path.with_suffix(".json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "filename": vid_path.name,
+                    "url": f"/outputs/{vid_path.name}",
+                    **meta,
+                },
+            )
+        except subprocess.CalledProcessError as exc:
+            msg = (exc.stderr or str(exc))[-300:]
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": f"ffmpeg stitch failed: {msg}"}})
+        except Exception as exc:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": {"message": f"Video stitch failed: {exc}"}})
+
     def _handle_gallery_list(self) -> None:
         items = []
         pngs = sorted(
@@ -1003,6 +1190,12 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._proxy("POST", "/v1/videos", body=body, content_type=content_type, base_url=self._video_target_url())
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
+            return
+        if path == "/api/video/last-frame":
+            self._handle_video_last_frame()
+            return
+        if path == "/api/video/stitch":
+            self._handle_video_stitch()
             return
         if path.startswith("/api/video/jobs/") and path.endswith("/save"):
             job_id = path[len("/api/video/jobs/"):-len("/save")]

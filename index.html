@@ -549,9 +549,25 @@
         </div>
         <div class="video-preview-wrap" id="videoPreviewWrap">
           <video id="videoPlayer" controls loop autoplay playsinline></video>
-          <div class="gen-meta-bar">
+          <div class="gen-meta-bar" style="flex-wrap:wrap;gap:6px;">
             <span id="videoMetaText"></span>
-            <button id="videoDownloadBtn" class="primary"></button>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button id="videoLastToFirstBtn" class="accent-soft" type="button"></button>
+              <button id="videoStitchToggleBtn" type="button"></button>
+              <button id="videoDownloadBtn" class="primary" type="button"></button>
+            </div>
+          </div>
+          <div id="videoStitchBar" class="card hidden" style="margin-top:8px;padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;">
+            <span class="hint" id="lblStitchFirst" style="font-weight:600;"></span>
+            <select id="stitchFirstSelect" style="max-width:210px;"></select>
+            <span>+</span>
+            <span class="hint" id="lblStitchSecond" style="font-weight:600;"></span>
+            <select id="stitchSecondSelect" style="max-width:210px;"></select>
+            <select id="stitchModeSelect" style="max-width:170px;">
+              <option value="xfade">3-Frame xfade (125 ms)</option>
+              <option value="cut">Hard Cut (trim 1 frame)</option>
+            </select>
+            <button id="videoStitchRunBtn" class="primary" type="button"></button>
           </div>
         </div>
       </div>
@@ -1061,6 +1077,14 @@
       videoJobSaving: "Saving MP4 to studio outputs…",
       videoCancelJob: "Cancel Job",
       videoDownloadMp4: "⬇ Download MP4",
+      videoLastToFirst: "🎞️ Last Frame → First Frame",
+      videoStitchToggle: "🔗 Stitch Clips",
+      lblStitchFirst: "Clip 1:",
+      lblStitchSecond: "Clip 2:",
+      videoStitchRun: "🔗 Stitch (xfade)",
+      videoLastFrameSet: (f) => `Last frame (#${f}) set as Video First Frame.`,
+      videoStitchDone: (s, sz, dur) => `Stitched clip ready in ${s} s (${sz}, ${dur}s).`,
+      videoNeedTwoClips: "Generate or save at least 2 videos to stitch.",
       videoSentToFirstFrame: "Image set as Video First Frame.",
       videoErrEmpty: "Please enter a video prompt (or set a keyframe).",
       videoDoneInfo: (s, sz, dur, seed) => `Video ready in ${s} s (${sz}, ${dur}s${seed != null ? `, seed ${seed}` : ""}).`,
@@ -1298,6 +1322,14 @@
       videoJobSaving: "Speichere MP4 im Studio-Archiv…",
       videoCancelJob: "Job abbrechen",
       videoDownloadMp4: "⬇ MP4 laden",
+      videoLastToFirst: "🎞️ Letztes Frame → Startbild",
+      videoStitchToggle: "🔗 Clips verbinden",
+      lblStitchFirst: "Clip 1:",
+      lblStitchSecond: "Clip 2:",
+      videoStitchRun: "🔗 Verbinden (xfade)",
+      videoLastFrameSet: (f) => `Letztes Frame (#${f}) als Video-Startbild übernommen.`,
+      videoStitchDone: (s, sz, dur) => `Verbundenes Video fertig in ${s} s (${sz}, ${dur}s).`,
+      videoNeedTwoClips: "Mindestens 2 gespeicherte Videos zum Verbinden nötig.",
       videoSentToFirstFrame: "Bild als Video-Startbild übernommen.",
       videoErrEmpty: "Bitte einen Video-Prompt eingeben (oder ein Keyframe setzen).",
       videoDoneInfo: (s, sz, dur, seed) => `Video fertig in ${s} s (${sz}, ${dur}s${seed != null ? `, Seed ${seed}` : ""}).`,
@@ -1645,6 +1677,11 @@
     $("genToVideoBtn").textContent = t.sendToVideo;
     $("editToVideoBtn").textContent = t.sendToVideo;
     $("videoCancelJobBtn").textContent = t.videoCancelJob;
+    $("videoLastToFirstBtn").textContent = t.videoLastToFirst;
+    $("videoStitchToggleBtn").textContent = t.videoStitchToggle;
+    $("lblStitchFirst").textContent = t.lblStitchFirst;
+    $("lblStitchSecond").textContent = t.lblStitchSecond;
+    $("videoStitchRunBtn").textContent = t.videoStitchRun;
     $("videoDownloadBtn").textContent = t.videoDownloadMp4;
     $("backendSelect").title = t.backendTitle;
     $("gufoUrl").title = t.gufoUrlTitle;
@@ -4069,6 +4106,43 @@
     if (item.seed != null) parts.push(`Seed ${item.seed}`);
     if (item.elapsed) parts.push(`${Number(item.elapsed).toFixed(1)}s`);
     $("videoMetaText").textContent = parts.join(" · ");
+    populateStitchSelects();
+  }
+
+  function populateStitchSelects() {
+    const s1 = $("stitchFirstSelect");
+    const s2 = $("stitchSecondSelect");
+    if (!s1 || !s2) return;
+    const list = state.videoHistory || [];
+    const curItem = list[state.activeVideoIdx];
+    const prev1 = s1.value;
+    const prev2 = s2.value;
+    const fill = (sel) => {
+      sel.innerHTML = "";
+      list.forEach((v, idx) => {
+        const opt = document.createElement("option");
+        opt.value = v.filename;
+        const lbl = `#${idx + 1} · ${v.seconds != null ? v.seconds + "s" : ""} ${v.size || ""} · ${(v.prompt || v.filename).slice(0, 28)}`;
+        opt.textContent = lbl.trim();
+        sel.appendChild(opt);
+      });
+    };
+    fill(s1);
+    fill(s2);
+    if (curItem) {
+      s2.value = curItem.filename;
+      if (state.videoChainSource && list.some((v) => v.filename === state.videoChainSource) && state.videoChainSource !== curItem.filename) {
+        s1.value = state.videoChainSource;
+      } else if (list[state.activeVideoIdx + 1]) {
+        s1.value = list[state.activeVideoIdx + 1].filename;
+      } else if (prev1 && list.some((v) => v.filename === prev1)) {
+        s1.value = prev1;
+      }
+    } else {
+      if (prev1 && list.some((v) => v.filename === prev1)) s1.value = prev1;
+      if (prev2 && list.some((v) => v.filename === prev2)) s2.value = prev2;
+    }
+    $("videoStitchToggleBtn").disabled = list.length < 2;
   }
 
   async function loadSavedVideoGallery() {
@@ -4318,6 +4392,65 @@
     showInfo(T().videoSentToFirstFrame);
   };
   $("videoDownloadBtn").onclick = () => $("downloadBtn").click();
+  $("videoLastToFirstBtn").onclick = async () => {
+    const item = state.videoHistory[state.activeVideoIdx];
+    if (!item || !item.filename) return;
+    const btn = $("videoLastToFirstBtn");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/video/last-frame", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: item.filename }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      setVideoKeyframe("first", data.data_url);
+      state.videoChainSource = item.filename;
+      showInfo(T().videoLastFrameSet(data.frames || "?"));
+    } catch (err) {
+      showError(String(err.message || err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $("videoStitchToggleBtn").onclick = () => {
+    if ((state.videoHistory || []).length < 2) {
+      showError(T().videoNeedTwoClips);
+      return;
+    }
+    populateStitchSelects();
+    $("videoStitchBar").classList.toggle("hidden");
+  };
+  $("videoStitchRunBtn").onclick = async () => {
+    const first = $("stitchFirstSelect").value;
+    const second = $("stitchSecondSelect").value;
+    const mode = $("stitchModeSelect").value || "xfade";
+    if (!first || !second) return;
+    const btn = $("videoStitchRunBtn");
+    btn.disabled = true;
+    showError("");
+    try {
+      const res = await fetch("/api/video/stitch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ first, second, mode, fade_frames: 3 }),
+      });
+      const saved = await res.json();
+      if (!res.ok) throw new Error(saved?.error?.message || `HTTP ${res.status}`);
+      state.videoHistory.unshift(saved);
+      state.activeVideoIdx = 0;
+      $("videoStitchBar").classList.add("hidden");
+      renderHistory();
+      renderVideoStage();
+      updateToolbarButtons();
+      showInfo(T().videoStitchDone(Number(saved.elapsed || 0).toFixed(1), saved.size || "", saved.seconds || ""));
+    } catch (err) {
+      showError(String(err.message || err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
   $("backendSelect").onchange = () => switchBackend($("backendSelect").value);
   $("openBackendBtn").onclick = () => {
     const u = $("gufoUrl").value.trim();
